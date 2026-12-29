@@ -1,8 +1,27 @@
 import mongoose from 'mongoose';
 import Bill from '../models/Bill.js';
+import Folder from '../models/Folder.js';
 import { uploadToCloudinary, deleteFromCloudinary } from '../utils/cloudinaryStorage.js';
 import { extractBillFromImage } from '../utils/visionService.js';
 import { convertToMMK } from '../utils/currencyConversion.js';
+
+/**
+ * Validates an optional folderId belongs to the authenticated user.
+ * Returns { folderObjectId } on success or { error, status } on failure.
+ */
+async function resolveOwnedFolderId(folderId, userId) {
+  if (folderId === undefined || folderId === null || folderId === '') {
+    return { folderObjectId: null };
+  }
+  if (typeof folderId !== 'string' || !mongoose.isValidObjectId(folderId)) {
+    return { error: 'Invalid folder ID', status: 400 };
+  }
+  const folder = await Folder.findOne({ _id: folderId, userId }).select('_id').lean();
+  if (!folder) {
+    return { error: 'Folder not found', status: 404 };
+  }
+  return { folderObjectId: folder._id };
+}
 
 /**
  * POST /api/bills
@@ -16,20 +35,25 @@ import { convertToMMK } from '../utils/currencyConversion.js';
 export const createBill = async (req, res, next) => {
   let uploadResult = null;
   try {
-    // --- Stage 1: Validate file is present ---
+    // --- Stage 1: Validate file & optional folderId ---
     if (!req.file) {
       return res.status(400).json({
         error: 'No image file provided. Use form field name "image".',
       });
     }
 
+    const folderCheck = await resolveOwnedFolderId(req.body?.folderId, req.userId);
+    if (folderCheck.error) {
+      return res.status(folderCheck.status).json({ error: folderCheck.error });
+    }
+
     // --- Stage 2: Extract structured bill data with Vision AI ---
     console.log(`[pipeline] Extracting bill from ${req.file.originalname} (${req.file.size} bytes) with Vision AI...`);
-    const { title, amount, category, currency, rawText, provider } = await extractBillFromImage(
+    const { title, amount, category, currency, dueDate, rawText, provider } = await extractBillFromImage(
       req.file.buffer,
       req.file.mimetype
     );
-    console.log(`[pipeline] ✓ Vision AI (${provider}) OK — "${title}" | ${amount} ${currency || 'MMK'} | ${category}`);
+    console.log(`[pipeline] ✓ Vision AI (${provider}) OK — "${title}" | ${amount} ${currency || 'MMK'} | ${category} | due=${dueDate || 'none'}`);
 
     // --- Stage 3: Validate extracted data BEFORE uploading to Cloudinary ---
     if (!amount || amount <= 0 || title === 'Unknown Bill') {
@@ -40,7 +64,7 @@ export const createBill = async (req, res, next) => {
       return res.status(422).json({
         error: reason,
         code: 'UNRECOGNIZED_BILL',
-        detail: { title, amount, currency, category, provider },
+        detail: { title, amount, currency, category, dueDate, provider },
       });
     }
 
@@ -67,6 +91,8 @@ export const createBill = async (req, res, next) => {
       originalCurrency: currency || 'MMK',
       originalAmount: amount,
       category,
+      folderId: folderCheck.folderObjectId,
+      ...(dueDate ? { dueDate: new Date(`${dueDate}T00:00:00.000Z`) } : {}),
       imageUrl: uploadResult.url,
       cloudinaryPublicId: uploadResult.publicId,
       rawText,
@@ -100,7 +126,24 @@ export const getBills = async (req, res, next) => {
     const filter = { userId: new mongoose.Types.ObjectId(req.userId) };
 
     if (req.query.category) {
+      if (typeof req.query.category !== 'string') {
+        return res.status(400).json({ error: 'Invalid category filter' });
+      }
       filter.category = req.query.category;
+    }
+
+    if (req.query.folderId) {
+      if (typeof req.query.folderId !== 'string') {
+        return res.status(400).json({ error: 'Invalid folderId filter' });
+      }
+      if (req.query.folderId === 'unfiled') {
+        filter.$or = [{ folderId: null }, { folderId: { $exists: false } }];
+      } else {
+        if (!mongoose.isValidObjectId(req.query.folderId)) {
+          return res.status(400).json({ error: 'Invalid folderId filter' });
+        }
+        filter.folderId = new mongoose.Types.ObjectId(req.query.folderId);
+      }
     }
 
     if (req.query.year) {
@@ -117,9 +160,11 @@ export const getBills = async (req, res, next) => {
       }
     }
 
-    // Pagination
-    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100); // Default 50, max 100
-    const skip = parseInt(req.query.skip, 10) || 0;
+    // Pagination (clamped to safe bounds)
+    const rawLimit = parseInt(req.query.limit, 10);
+    const rawSkip = parseInt(req.query.skip, 10);
+    const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 50, 1), 100);
+    const skip = Math.max(Number.isFinite(rawSkip) ? rawSkip : 0, 0);
 
     const [bills, total] = await Promise.all([
       Bill.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
@@ -251,6 +296,9 @@ export const getBillTrends = async (req, res, next) => {
  */
 export const togglePayment = async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid bill ID' });
+    }
     const bill = await Bill.findOne({ _id: req.params.id, userId: req.userId });
     if (!bill) {
       return res.status(404).json({ error: 'Bill not found' });
@@ -296,6 +344,9 @@ export const getUpcomingBills = async (req, res, next) => {
  */
 export const setRecurring = async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid bill ID' });
+    }
     const { interval } = req.body;
     const validIntervals = ['monthly', 'quarterly', 'yearly'];
 
@@ -334,7 +385,10 @@ export const setRecurring = async (req, res, next) => {
  */
 export const updateBill = async (req, res, next) => {
   try {
-    const { title, amount, category, dueDate, isRecurring, recurringInterval } = req.body;
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid bill ID' });
+    }
+    const { title, amount, category, dueDate, isRecurring, recurringInterval, folderId } = req.body;
 
     // Validate category if provided
     const validCategories = ['Electricity', 'Water', 'Internet', 'Phone', 'Shopping', 'Other'];
@@ -359,6 +413,15 @@ export const updateBill = async (req, res, next) => {
       return res.status(400).json({
         error: `Invalid recurring interval. Must be one of: ${validIntervals.join(', ')}`,
       });
+    }
+
+    let nextFolderId;
+    if (folderId !== undefined) {
+      const folderCheck = await resolveOwnedFolderId(folderId, req.userId);
+      if (folderCheck.error) {
+        return res.status(folderCheck.status).json({ error: folderCheck.error });
+      }
+      nextFolderId = folderCheck.folderObjectId;
     }
 
     const bill = await Bill.findOne({ _id: req.params.id, userId: req.userId });
@@ -395,6 +458,7 @@ export const updateBill = async (req, res, next) => {
     if (dueDate !== undefined) bill.dueDate = dueDate ? new Date(dueDate) : null;
     if (isRecurring !== undefined) bill.isRecurring = isRecurring;
     if (recurringInterval !== undefined) bill.recurringInterval = recurringInterval;
+    if (folderId !== undefined) bill.folderId = nextFolderId;
 
     await bill.save();
 
@@ -412,6 +476,9 @@ export const updateBill = async (req, res, next) => {
  */
 export const deleteBill = async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid bill ID' });
+    }
     const bill = await Bill.findOneAndDelete({
       _id: req.params.id,
       userId: req.userId,
@@ -462,12 +529,18 @@ export const exportBills = async (req, res, next) => {
 
     const bills = await Bill.find(filter).sort({ createdAt: -1 });
 
-    // Build CSV
+    // Build CSV with formula-injection protection
+    const escapeCsvCell = (value) => {
+      const str = String(value ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+
     const headers = ['Title', 'Amount (MMK)', 'Category', 'Date', 'Paid', 'Due Date'];
     const rows = bills.map((b) => [
-      `"${(b.title || '').replace(/"/g, '""')}"`,
+      escapeCsvCell(b.title || ''),
       b.amount,
-      b.category,
+      escapeCsvCell(b.category),
       b.createdAt.toISOString().split('T')[0],
       b.isPaid ? 'Yes' : 'No',
       b.dueDate ? b.dueDate.toISOString().split('T')[0] : '',

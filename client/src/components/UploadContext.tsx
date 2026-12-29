@@ -15,7 +15,7 @@ interface UploadJob {
 
 interface UploadContextValue {
   jobs: UploadJob[];
-  upload: (file: File) => void;
+  upload: (file: File, folderId?: string | null) => void;
   clearDone: () => void;
   removeJob: (id: string) => void;
   lastUploadTime: number;
@@ -61,7 +61,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const upload = useCallback(
-    async (file: File) => {
+    async (file: File, folderId?: string | null) => {
       const id = `upload-${nextJobId++}`;
       const preview = URL.createObjectURL(file);
 
@@ -84,6 +84,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         try {
           const formData = new FormData();
           formData.append('image', file);
+          if (folderId) {
+            formData.append('folderId', folderId);
+          }
 
           const res = await apiFetch('/api/v1/bills', {
             method: 'POST',

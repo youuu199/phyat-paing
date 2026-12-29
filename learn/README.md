@@ -10,7 +10,7 @@
 
 **Phyat Paing** သည် ဘေလ်ဓာတ်ပုံ (လျှပ်စစ်မီတာခ၊ ရေခွန်၊ အင်တာနက်၊ ဖုန်း၊ ဈေးဝယ်ဘေလ်) များကို upload တင်လိုက်ရုံဖြင့်:
 
-1. **Multimodal Vision AI** (Gemini → Groq → OpenRouter fallback chain) က ပုံထဲမှ **title, amount, currency, category, rawText** ကို တစ်ဆင့်တည်း ထုတ်ယူပေးသည်။
+1. **Multimodal Vision AI** (Gemini → Groq → OpenRouter fallback chain) က ပုံထဲမှ **title, amount, currency, category, dueDate, rawText** ကို တစ်ဆင့်တည်း ထုတ်ယူပေးသည်။
 2. **MMK Base Currency** စနစ်ဖြင့် live exchange rates အသုံးပြုပြီး သိမ်းဆည်းပေးသည်။
 3. **Cloudinary** ပေါ်တွင် ပုံကို သိမ်းဆည်းပေးသည်။
 4. **MongoDB Atlas + Mongoose** ထဲတွင် user တစ်ဦးချင်း သီးသန့် (per-user isolation) သိမ်းဆည်းပေးသည်။

@@ -34,7 +34,9 @@ const upload = multer({
     if (allowed.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error(`Unsupported file type: ${file.mimetype}. Allowed: JPEG, PNG, WebP, GIF, BMP, TIFF`));
+      const err = new Error(`Unsupported file type: ${file.mimetype}. Allowed: JPEG, PNG, WebP, GIF, BMP, TIFF`);
+      err.status = 400;
+      cb(err);
     }
   },
 });

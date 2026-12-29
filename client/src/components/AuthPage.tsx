@@ -80,54 +80,50 @@ export default function AuthPage() {
   };
 
   return (
-    <div className={`flex bg-white dark:bg-bg ${isMobile ? 'flex-col h-screen' : 'h-screen'}`}>
-      {/* Left Brand Panel — hidden on mobile, compact branding shown above form */}
-      {!isMobile && (
-        <div className="w-[620px] bg-gradient-to-br from-primary via-indigo-600 to-violet-700 flex flex-col items-center justify-center px-[60px] gap-8 shrink-0 relative overflow-hidden">
-          {/* Decorative background circles */}
-          <div className="absolute top-[-80px] right-[-80px] w-[300px] h-[300px] rounded-full bg-white/5" />
-          <div className="absolute bottom-[-120px] left-[-60px] w-[400px] h-[400px] rounded-full bg-white/5" />
+    <div className="flex flex-col lg:flex-row min-h-screen bg-bg">
+      {/* Left Brand Panel — desktop only (prevents squashing form on mobile & tablet) */}
+      <div className="hidden lg:flex lg:w-[440px] xl:w-[560px] bg-gradient-to-br from-[#1E293B] via-[#1B223C] to-[#0F172A] border-r border-white/[0.06] flex-col items-center justify-center px-10 xl:px-[60px] gap-8 shrink-0 relative overflow-hidden">
+        {/* Decorative ambient glow circles */}
+        <div className="absolute top-[-80px] right-[-80px] w-[300px] h-[300px] rounded-full bg-primary/15 blur-3xl" />
+        <div className="absolute bottom-[-120px] left-[-60px] w-[400px] h-[400px] rounded-full bg-indigo-500/10 blur-3xl" />
 
-          <div className="flex flex-col items-center gap-4 relative z-10">
-            <div className="w-16 h-16 rounded-2xl bg-white flex items-center justify-center overflow-hidden shadow-lg shadow-black/10">
-              <img src="/image-logo.png" alt="Phyat Paing" className="w-12 h-12 object-contain" />
-            </div>
-            <span className="font-heading text-[28px] font-bold text-white">
-              Phyat Paing
-            </span>
+        <div className="flex flex-col items-center gap-4 relative z-10">
+          <div className="w-16 h-16 rounded-2xl bg-white/95 ring-1 ring-white/15 flex items-center justify-center overflow-hidden shadow-lg shadow-black/25">
+            <img src="/image-logo.png" alt="Phyat Paing" className="w-12 h-12 object-contain" />
           </div>
-          <p className="text-[#C7D2FE] text-center text-[15px] leading-relaxed max-w-[400px] relative z-10">
-            AI-powered bill organizer for Myanmar households. Upload, track, and
-            manage all your utility bills in one place.
-          </p>
-          <div className="flex flex-col gap-4 items-start max-w-[380px] relative z-10">
-            {FEATURES.map((feat) => (
-              <div key={feat} className="flex items-center gap-2.5 bg-white/10 rounded-lg px-3.5 py-2.5 w-full">
-                <CheckCircle className="w-5 h-5 text-[#A5B4FC] shrink-0" />
-                <span className="text-[#E0E7FF] text-sm">{feat}</span>
-              </div>
-            ))}
-          </div>
+          <span className="font-heading text-[28px] font-bold text-white">
+            Phyat Paing
+          </span>
         </div>
-      )}
+        <p className="text-slate-300 text-center text-[15px] leading-relaxed max-w-[400px] relative z-10">
+          AI-powered bill organizer for Myanmar households. Upload, track, and
+          manage all your utility bills in one place.
+        </p>
+        <div className="flex flex-col gap-3 items-start max-w-[380px] w-full relative z-10">
+          {FEATURES.map((feat) => (
+            <div key={feat} className="flex items-center gap-3 bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-3 w-full">
+              <CheckCircle className="w-5 h-5 text-indigo-400 shrink-0" />
+              <span className="text-slate-200 text-sm">{feat}</span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {/* Right Form Panel */}
-      <div className={`flex-1 flex items-center justify-center px-6 bg-white dark:bg-bg ${isMobile ? 'py-8' : 'px-[60px]'}`}>
+      <div className="flex-1 flex items-center justify-center px-6 lg:px-[60px] py-8 bg-bg">
         <div className={`w-full flex flex-col gap-7 ${isMobile ? 'max-w-full' : 'max-w-[420px]'}`}>
-          {/* Mobile-only compact branding */}
-          {isMobile && (
-            <div className="flex flex-col items-center gap-3 mb-2">
-              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center overflow-hidden">
-                <img src="/image-logo.png" alt="Phyat Paing" className="w-9 h-9 object-contain" />
-              </div>
-              <span className="font-heading text-xl font-bold text-text-primary">
-                Phyat Paing
-              </span>
-              <p className="text-sm text-text-secondary text-center">
-                AI-powered bill organizer for Myanmar households.
-              </p>
+          {/* Mobile & tablet compact branding */}
+          <div className="flex lg:hidden flex-col items-center gap-3 mb-2">
+            <div className="w-12 h-12 rounded-2xl bg-white border border-border shadow-sm flex items-center justify-center overflow-hidden">
+              <img src="/image-logo.png" alt="Phyat Paing" className="w-9 h-9 object-contain" />
             </div>
-          )}
+            <span className="font-heading text-xl font-bold text-text-primary">
+              Phyat Paing
+            </span>
+            <p className="text-sm text-text-secondary text-center">
+              AI-powered bill organizer for Myanmar households.
+            </p>
+          </div>
 
           <div>
             <h1 className="font-heading text-[28px] font-bold text-text-primary">
@@ -141,7 +137,7 @@ export default function AuthPage() {
           </div>
 
           {/* Tabs */}
-          <div className="flex bg-bg p-1 rounded-xl">
+          <div className="flex bg-bg p-1 rounded-xl border border-border">
             <button
               onClick={() => { setMode('login'); resetForm(); }}
               className={`flex-1 h-9 rounded-lg text-[13px] font-medium transition-all duration-200 ${
@@ -262,7 +258,7 @@ export default function AuthPage() {
             <button
               type="submit"
               disabled={submitting}
-              className={`flex items-center justify-center bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-600/90 rounded-xl text-[15px] font-semibold text-white shadow-lg shadow-primary/25 disabled:opacity-50 transition-all duration-200 ${isMobile ? 'h-12' : 'h-[46px]'}`}
+              className={`flex items-center justify-center bg-primary hover:bg-primary-dark rounded-xl text-[15px] font-semibold text-white shadow-sm disabled:opacity-50 transition-all duration-200 ${isMobile ? 'h-12' : 'h-[46px]'}`}
             >
               {submitting ? (
                 <>

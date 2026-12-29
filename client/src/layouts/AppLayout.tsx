@@ -13,7 +13,7 @@ export default function AppLayout() {
         <Sidebar collapsed={bp === 'tablet'} />
       )}
 
-      <main className={`flex-1 overflow-y-auto ${bp === 'mobile' ? 'pb-16' : ''}`}>
+      <main className={`flex-1 min-w-0 overflow-y-auto ${bp === 'mobile' ? 'pb-16' : ''}`}>
         <Outlet />
       </main>
 

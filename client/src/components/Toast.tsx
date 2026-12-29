@@ -21,35 +21,44 @@ export function useToast() {
 
 let nextId = 0;
 
-function ToastItemComponent({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => void }) {
+function ToastItemComponent({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: number) => void }) {
   useEffect(() => {
-    const timer = setTimeout(onDismiss, 4000);
+    const timer = setTimeout(() => onDismiss(toast.id), 4000);
     return () => clearTimeout(timer);
-  }, [onDismiss]);
+  }, [onDismiss, toast.id]);
 
   const icons = {
-    success: <CheckCircle className="w-5 h-5 text-success" />,
-    error: <XCircle className="w-5 h-5 text-danger" />,
-    info: <Info className="w-5 h-5 text-primary" />,
+    success: <CheckCircle className="w-4 h-4 text-success" />,
+    error: <XCircle className="w-4 h-4 text-danger" />,
+    info: <Info className="w-4 h-4 text-primary" />,
   };
 
-  const bgColors = {
-    success: 'bg-emerald-50 border-emerald-200',
-    error: 'bg-red-50 border-red-200',
-    info: 'bg-indigo-50 border-indigo-200',
+  const iconBgs = {
+    success: 'bg-success/15',
+    error: 'bg-danger/15',
+    info: 'bg-primary/15',
+  };
+
+  const borderColors = {
+    success: 'border-success/40',
+    error: 'border-danger/40',
+    info: 'border-primary/40',
   };
 
   return (
     <div
-      className={`flex items-center gap-3 px-4 py-3 rounded-xl border shadow-lg min-w-[300px] max-w-[400px] animate-slide-in ${bgColors[toast.type]}`}
+      className={`flex items-center gap-3 px-4 py-3 rounded-xl border bg-bg-card shadow-lg min-w-[300px] max-w-[400px] animate-slide-in ${borderColors[toast.type]}`}
     >
-      {icons[toast.type]}
-      <span className="text-sm font-medium text-text-primary flex-1">
+      <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${iconBgs[toast.type]}`}>
+        {icons[toast.type]}
+      </div>
+      <span className="text-sm font-medium text-text-primary flex-1 min-w-0 break-words">
         {toast.message}
       </span>
       <button
-        onClick={onDismiss}
-        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/5 transition-colors"
+        onClick={() => onDismiss(toast.id)}
+        aria-label="Dismiss notification"
+        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-bg transition-colors shrink-0"
       >
         <X className="w-3.5 h-3.5 text-text-muted" />
       </button>
@@ -78,7 +87,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <ToastItemComponent
             key={t.id}
             toast={t}
-            onDismiss={() => dismiss(t.id)}
+            onDismiss={dismiss}
           />
         ))}
       </div>

@@ -15,9 +15,32 @@ export interface Bill {
   recurringInterval?: 'monthly' | 'quarterly' | 'yearly';
   isPaid?: boolean;
   paidAt?: string;
+  folderId?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
+
+export interface Folder {
+  _id: string;
+  name: string;
+  parentId: string | null;
+  color: string;
+  billCount: number;
+  subfolderCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export const FOLDER_COLORS = [
+  '#4F46E5',
+  '#0EA5E9',
+  '#10B981',
+  '#F59E0B',
+  '#EC4899',
+  '#8B5CF6',
+  '#EF4444',
+  '#64748B',
+];
 
 export interface MonthEntry {
   year: number;

@@ -13,14 +13,18 @@ import {
 } from '../controllers/userController.js';
 
 const router = Router();
+const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
+    if (ALLOWED_AVATAR_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files are allowed'), false);
+      const err = new Error('Only JPEG, PNG, WebP, and GIF images are allowed');
+      err.status = 400;
+      cb(err, false);
     }
   },
 });

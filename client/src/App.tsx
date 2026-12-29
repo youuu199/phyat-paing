@@ -129,7 +129,7 @@ function UploadProgressIndicator() {
           key={job.id}
           className="flex items-center gap-3 px-4 py-3 bg-bg-card rounded-xl border border-border shadow-lg"
         >
-          <div className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center shrink-0">
             <Upload className="w-4 h-4 text-primary animate-pulse" />
           </div>
           <div className="flex flex-col flex-1 min-w-0">

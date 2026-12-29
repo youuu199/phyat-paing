@@ -56,6 +56,7 @@ if (providers.length === 0) {
 **အဓိက နည်းပညာအချက်များ:**
 
 - **Myanmar Prompt Engineering:** မြန်မာဂဏန်း (`၀→0 ... ၉→9`), total keywords (`စုစုပေါင်း`, `ကျသင့်ငွေ`, `သွင်းငွေ`, `ပေးဆောင်ရန်`), နှင့် နှစ်ဂဏန်း (`2024`, `2025`, `2026`, `၂၀၂၅`) ကို amount ဟု မှားမယူရန် guard rule များ ထည့်ရေးထားသည်။
+- **Due Date Extraction (`parseDueDate()`):** မြန်မာ due-date keywords (`နောက်ဆုံးပေးဆောင်ရန်ရက်စွဲ`, `နောက်ဆုံးရက်`, `ပေးဆောင်ရန်နောက်ဆုံးရက်`, etc.) နှင့် English keywords (`Due Date`, `Last Date`, `Pay By`) ကို ဖတ်ပြီး `DD-MM-YYYY` / `DD/MM/YYYY` (ဥပမာ `23-06-2026` သို့မဟုတ် `၂၃-၀၆-၂၀၂၆`) ကို canonical ISO `"YYYY-MM-DD"` (`"2026-06-23"`) အဖြစ် ပြောင်းပေးသည်။ မီတာဖတ်သည့်နေ့ (`မီတာဖတ်သည့်နေ့`) / print date နဲ့ မရောအောင် prompt မှာ တားထားပြီး `new Date("23-06-2026")` ကို တိုက်ရိုက် မသုံးဘဲ regex ဖြင့် explicitly parse + real calendar date validate (`2026-02-31` → `null`) လုပ်ထားသည်။
 - **Gemini (`@google/genai`):** `inlineData` (base64 + mimeType) နှင့် `responseMimeType: 'application/json'` + `responseSchema` (`Type.OBJECT`, `enum`) သုံးထားသဖြင့် strict JSON ထွက်သည်။
 - **Groq & OpenRouter:** Node built-in `fetch` + `AbortSignal.timeout(45000)` ဖြင့် OpenAI-compatible vision API ခေါ်ထားသည်။ Extra SDK မလိုပါ။
 - **OpenRouter Gotcha:** `:free` vision model အချို့သည် `response_format: { type: 'json_object' }` ကို HTTP `400` ဖြင့် reject လုပ်တတ်သဖြင့် OpenRouter တွင် `useResponseFormat: false` ထားပြီး `parseAndNormalizeResult()` ဖြင့် defensive JSON extraction လုပ်ထားသည်။

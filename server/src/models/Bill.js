@@ -73,6 +73,12 @@ const billSchema = new Schema(
     paidAt: {
       type: Date,
     },
+    folderId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Folder',
+      default: null,
+      index: true,
+    },
   },
   { timestamps: true }
 );

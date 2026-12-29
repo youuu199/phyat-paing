@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Calendar as CalendarIcon,
   Zap,
   Droplets,
   Wifi,
@@ -16,6 +18,7 @@ import {
 import { useAuth } from '../components/AuthContext';
 import { useCurrency } from '../hooks/useCurrency';
 import { type Bill } from '../types';
+import { isBillOverdue } from '../utils/billStatus';
 import { CalendarSkeleton } from '../components/ui/Skeleton';
 import useBreakpoint from '../hooks/useBreakpoint';
 
@@ -36,6 +39,8 @@ const CATEGORY_COLORS: Record<string, string> = {
   Shopping: '#EC4899',
   Other: '#6B7280',
 };
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function DayBillsPanel({
   bills,
@@ -88,13 +93,13 @@ function DayBillsPanel({
               {bills.map((bill) => {
                 const Icon = CATEGORY_ICONS[bill.category] || Receipt;
                 const color = CATEGORY_COLORS[bill.category] || '#6B7280';
-                const isOverdue = !bill.isPaid && bill.dueDate && new Date(bill.dueDate) < new Date();
+                const isOverdue = isBillOverdue(bill);
 
                 return (
                   <div
                     key={bill._id}
                     className={`flex items-center gap-3 p-3 rounded-xl border transition-colors ${
-                      isOverdue ? 'border-red-200 bg-red-50/50' : 'border-border bg-bg'
+                      isOverdue ? 'border-danger/40 bg-danger/10' : 'border-border bg-bg'
                     }`}
                   >
                     <div
@@ -120,10 +125,10 @@ function DayBillsPanel({
                         onClick={() => onTogglePaid(bill._id)}
                         className={`text-[10px] font-medium px-2 py-0.5 rounded-full transition-colors ${
                           bill.isPaid
-                            ? 'bg-emerald-50 text-success'
+                            ? 'bg-success/15 text-success'
                             : isOverdue
-                              ? 'bg-red-50 text-danger cursor-pointer hover:bg-red-100'
-                              : 'bg-amber-50 text-warning cursor-pointer hover:bg-amber-100'
+                              ? 'bg-danger/15 text-danger cursor-pointer hover:bg-danger/25'
+                              : 'bg-warning/15 text-warning cursor-pointer hover:bg-warning/25'
                         }`}
                       >
                         {bill.isPaid ? 'Paid ✓' : isOverdue ? 'Overdue' : 'Unpaid'}
@@ -149,10 +154,13 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [showPicker, setShowPicker] = useState(false);
+  const [pickerYear, setPickerYear] = useState(() => new Date().getFullYear());
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   const fetchBills = useCallback(async () => {
     try {
-      const res = await apiFetch('/api/v1/bills');
+      const res = await apiFetch('/api/v1/bills?limit=100');
       if (res.ok) {
         const data = await res.json();
         setBills(data.bills || data || []);
@@ -163,6 +171,24 @@ export default function CalendarPage() {
       setLoading(false);
     }
   }, [apiFetch]);
+
+  useEffect(() => {
+    if (!showPicker) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setShowPicker(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPicker(false);
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showPicker]);
 
   useEffect(() => {
     fetchBills();
@@ -185,11 +211,43 @@ export default function CalendarPage() {
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
+  const yearMonthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
 
   const monthName = currentDate.toLocaleString('en-US', {
     month: 'long',
     year: 'numeric',
   });
+
+  const billCountsByYearMonth = useMemo(() => {
+    const map = new Map<string, { count: number; hasOverdue: boolean }>();
+    for (const b of bills) {
+      const refDate = b.dueDate || b.createdAt;
+      if (!refDate) continue;
+      const key = refDate.slice(0, 7);
+      const prev = map.get(key) || { count: 0, hasOverdue: false };
+      map.set(key, {
+        count: prev.count + 1,
+        hasOverdue: prev.hasOverdue || isBillOverdue(b),
+      });
+    }
+    return map;
+  }, [bills]);
+
+  const yearOptions = useMemo(() => {
+    const thisYear = new Date().getFullYear();
+    const set = new Set<number>();
+    for (let y = thisYear - 5; y <= thisYear + 5; y++) set.add(y);
+    set.add(year);
+    set.add(pickerYear);
+    for (const b of bills) {
+      const refDate = b.dueDate || b.createdAt;
+      if (refDate) {
+        const y = Number(refDate.slice(0, 4));
+        if (Number.isFinite(y) && y >= 1970 && y <= 2100) set.add(y);
+      }
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [bills, year, pickerYear]);
 
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -233,9 +291,7 @@ export default function CalendarPage() {
         if (!refDate) return false;
         return refDate.startsWith(dateStr);
       });
-      const hasOverdue = dayBills.some(
-        (b) => !b.isPaid && b.dueDate && new Date(b.dueDate) < new Date()
-      );
+      const hasOverdue = dayBills.some(isBillOverdue);
       days.push({
         day: d,
         dateStr,
@@ -274,20 +330,17 @@ export default function CalendarPage() {
     });
   }, [selectedDay, bills]);
 
-  // Month stats
+  // Month stats (YYYY-MM prefix match keeps timezone consistent with calendarDays)
   const monthBills = bills.filter((b) => {
     const refDate = b.dueDate || b.createdAt;
     if (!refDate) return false;
-    const d = new Date(refDate);
-    return d.getFullYear() === year && d.getMonth() === month;
+    return refDate.startsWith(yearMonthPrefix);
   });
 
   const monthTotal = monthBills.reduce((sum, b) => sum + b.amount, 0);
   const monthPaid = monthBills.filter((b) => b.isPaid).length;
   const monthUnpaid = monthBills.filter((b) => !b.isPaid).length;
-  const monthOverdue = monthBills.filter(
-    (b) => !b.isPaid && b.dueDate && new Date(b.dueDate) < new Date()
-  ).length;
+  const monthOverdue = monthBills.filter(isBillOverdue).length;
 
   // Upcoming unpaid bills (next 30 days)
   const upcomingBills = useMemo(() => {
@@ -307,29 +360,149 @@ export default function CalendarPage() {
     <div className="flex flex-col p-4 sm:p-6 lg:p-8 gap-5 sm:gap-6">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
           <h1 className="font-heading text-xl sm:text-2xl font-bold text-text-primary">
             Calendar
           </h1>
-          <span className="font-heading text-base sm:text-lg text-text-secondary font-medium">
-            {monthName}
-          </span>
+
+          {/* Interactive Month & Year Picker */}
+          <div className="relative" ref={pickerRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setPickerYear(year);
+                setShowPicker((prev) => !prev);
+              }}
+              aria-expanded={showPicker}
+              aria-haspopup="dialog"
+              className="flex items-center gap-2 h-9 px-3 bg-bg-card rounded-lg border border-border hover:bg-bg transition-colors"
+            >
+              <CalendarIcon className="w-4 h-4 text-primary shrink-0" />
+              <span className="font-heading text-sm sm:text-base text-text-primary font-semibold whitespace-nowrap">
+                {monthName}
+              </span>
+              <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${showPicker ? 'rotate-180' : ''}`} />
+            </button>
+
+            {showPicker && (
+              <div
+                role="dialog"
+                aria-label="Select month and year"
+                className="absolute left-0 top-11 w-[280px] sm:w-[300px] bg-bg-card rounded-xl border border-border shadow-xl p-3.5 z-50 flex flex-col gap-3"
+              >
+                {/* Year Selector Bar */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPickerYear((y) => y - 1)}
+                    aria-label="Previous year"
+                    className="w-8 h-8 rounded-lg border border-border flex items-center justify-center hover:bg-bg transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4 text-text-secondary" />
+                  </button>
+                  <div className="relative flex-1">
+                    <select
+                      value={pickerYear}
+                      onChange={(e) => setPickerYear(Number(e.target.value))}
+                      aria-label="Select year"
+                      className="w-full h-8 px-3 bg-bg rounded-lg border border-border text-sm font-semibold text-text-primary outline-none focus:border-primary appearance-none text-center cursor-pointer"
+                    >
+                      {yearOptions.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-text-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPickerYear((y) => y + 1)}
+                    aria-label="Next year"
+                    className="w-8 h-8 rounded-lg border border-border flex items-center justify-center hover:bg-bg transition-colors"
+                  >
+                    <ChevronRight className="w-4 h-4 text-text-secondary" />
+                  </button>
+                </div>
+
+                {/* 3x4 Month Grid */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {MONTH_SHORT.map((label, mIdx) => {
+                    const key = `${pickerYear}-${String(mIdx + 1).padStart(2, '0')}`;
+                    const info = billCountsByYearMonth.get(key);
+                    const isSelected = pickerYear === year && mIdx === month;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => {
+                          setCurrentDate(new Date(pickerYear, mIdx, 1));
+                          setSelectedDay(null);
+                          setShowPicker(false);
+                        }}
+                        className={`relative h-10 rounded-lg text-xs font-medium flex flex-col items-center justify-center transition-colors ${
+                          isSelected
+                            ? 'bg-primary text-white font-semibold'
+                            : 'bg-bg text-text-primary hover:bg-primary/10 hover:text-primary'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        {info && (
+                          <span
+                            className={`text-[9px] leading-none mt-0.5 px-1.5 py-0.5 rounded-full font-semibold ${
+                              isSelected
+                                ? 'bg-white/25 text-white'
+                                : info.hasOverdue
+                                  ? 'bg-danger/15 text-danger'
+                                  : 'bg-primary/15 text-primary'
+                            }`}
+                          >
+                            {info.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Footer */}
+                <div className="pt-2 border-t border-border flex justify-between items-center">
+                  <span className="text-[11px] text-text-muted">
+                    Badges show bill counts
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      setCurrentDate(now);
+                      setPickerYear(now.getFullYear());
+                      setSelectedDay(null);
+                      setShowPicker(false);
+                    }}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Jump to Today
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
         <div className="flex gap-1.5 sm:gap-2">
           <button
-            onClick={() => setCurrentDate(new Date(year, month - 1, 1))}
+            onClick={() => { setCurrentDate(new Date(year, month - 1, 1)); setSelectedDay(null); }}
+            aria-label="Previous month"
             className="w-9 h-9 sm:w-8 sm:h-8 rounded-md border border-border flex items-center justify-center hover:bg-bg transition-colors"
           >
             <ChevronLeft className="w-4 h-4 text-text-secondary" />
           </button>
           <button
-            onClick={() => setCurrentDate(new Date(year, month + 1, 1))}
+            onClick={() => { setCurrentDate(new Date(year, month + 1, 1)); setSelectedDay(null); }}
+            aria-label="Next month"
             className="w-9 h-9 sm:w-8 sm:h-8 rounded-md border border-border flex items-center justify-center hover:bg-bg transition-colors"
           >
             <ChevronRight className="w-4 h-4 text-text-secondary" />
           </button>
           <button
-            onClick={() => setCurrentDate(new Date())}
+            onClick={() => { setCurrentDate(new Date()); setSelectedDay(null); }}
             className="h-9 sm:h-8 px-3 bg-primary rounded-md text-xs font-medium text-white hover:bg-primary-dark transition-colors"
           >
             Today
@@ -387,7 +560,7 @@ export default function CalendarPage() {
                       /* Mobile: dots only */
                       <div className="flex gap-0.5 mt-0.5 justify-center">
                         {d.bills.slice(0, 3).map((b, j) => {
-                          const isOverdue = !b.isPaid && b.dueDate && new Date(b.dueDate) < new Date();
+                          const isOverdue = isBillOverdue(b);
                           return (
                             <div
                               key={j}
@@ -403,15 +576,15 @@ export default function CalendarPage() {
                       <div className="flex flex-col gap-0.5 mt-1">
                         {d.bills.slice(0, 2).map((b, j) => {
                           const color = CATEGORY_COLORS[b.category] || '#6B7280';
-                          const isOverdue = !b.isPaid && b.dueDate && new Date(b.dueDate) < new Date();
+                          const isOverdue = isBillOverdue(b);
                           return (
                             <div
                               key={j}
                               className={`flex items-center gap-1 px-1 py-0.5 rounded text-[9px] font-medium truncate leading-tight ${
                                 isOverdue
-                                  ? 'bg-red-50 text-red-700'
+                                  ? 'bg-danger/15 text-danger'
                                   : b.isPaid
-                                    ? 'bg-emerald-50 text-emerald-700'
+                                    ? 'bg-success/15 text-success'
                                     : 'bg-bg text-text-secondary'
                               }`}
                               style={!isOverdue && !b.isPaid ? { borderLeft: `2px solid ${color}` } : undefined}
@@ -448,9 +621,9 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {/* Right Sidebar — below calendar on mobile, side-by-side on desktop */}
-      <div className="flex flex-col sm:flex-row gap-4 lg:gap-6 flex-1">
-        <div className="hidden sm:flex w-full sm:w-[240px] lg:w-[280px] flex-col gap-4 shrink-0">
+      {/* Summary & Upcoming — stacked on mobile, 2-column grid on tablet/desktop */}
+      <div className="flex flex-col gap-4 lg:gap-6 flex-1">
+        <div className="hidden sm:grid sm:grid-cols-2 gap-4 lg:gap-6 w-full">
           {/* Month Summary */}
           <div className="bg-bg-card rounded-xl border border-border p-4 lg:p-[18px] flex flex-col gap-3">
             <h3 className="font-heading text-[14px] sm:text-[15px] font-semibold text-text-primary">

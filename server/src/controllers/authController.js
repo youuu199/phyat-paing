@@ -43,9 +43,9 @@ export const register = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    // Validate input
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    // Validate input (reject non-string payloads / NoSQL operator objects)
+    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Email and password must be valid strings' });
     }
 
     if (!validator.isEmail(email)) {
@@ -102,8 +102,8 @@ export const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Email and password must be valid strings' });
     }
 
     const user = await User.findOne({ email: email.toLowerCase().trim() });
@@ -185,8 +185,13 @@ export const changePassword = async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ error: 'Current password and new password are required' });
+    if (
+      !currentPassword
+      || !newPassword
+      || typeof currentPassword !== 'string'
+      || typeof newPassword !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Current password and new password must be valid strings' });
     }
 
     if (newPassword.length < 8) {

@@ -21,6 +21,7 @@ import { useAuth } from '../components/AuthContext';
 import { useCurrency } from '../hooks/useCurrency';
 import { onBillUpload } from '../components/UploadContext';
 import { type Bill } from '../types';
+import { isBillOverdue, getDaysOverdue, formatBillDueDate } from '../utils/billStatus';
 import { MetricCardSkeleton, BillRowSkeleton } from '../components/ui/Skeleton';
 import ImageLightbox from '../components/ui/ImageLightbox';
 import useBreakpoint from '../hooks/useBreakpoint';
@@ -72,9 +73,10 @@ function MetricCard({
 function BillRow({ bill, onImageClick, onTogglePaid, formatCurrency }: { bill: Bill; onImageClick?: (src: string, alt: string) => void; onTogglePaid?: (id: string) => void; formatCurrency: (amount: number) => string }) {
   const Icon = CATEGORY_ICONS[bill.category] || Receipt;
   const colorClass = CATEGORY_BG[bill.category] || 'bg-cat-other';
+  const overdue = isBillOverdue(bill);
 
   return (
-    <div className="flex items-center gap-3 sm:gap-3.5 px-3 sm:px-4 h-auto sm:h-[72px] py-3 sm:py-0 bg-bg-card rounded-xl border border-border">
+    <div className={`flex items-center gap-3 sm:gap-3.5 px-3 sm:px-4 h-auto sm:h-[72px] py-3 sm:py-0 bg-bg-card rounded-xl border ${overdue ? 'border-danger/40' : 'border-border'}`}>
       {bill.imageUrl ? (
         <img
           src={bill.imageUrl}
@@ -95,8 +97,14 @@ function BillRow({ bill, onImageClick, onTogglePaid, formatCurrency }: { bill: B
         </span>
         <span className="text-xs text-text-secondary">
           {bill.category}
-          {bill.dueDate &&
-            ` · ${new Date(bill.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+          {bill.dueDate ? (
+            <span className={overdue ? 'text-danger font-medium' : undefined}>
+              {` · ${formatBillDueDate(bill.dueDate)}`}
+              {overdue && ' · Overdue'}
+            </span>
+          ) : (
+            <span className="text-[11px] text-text-muted"> · No due date</span>
+          )}
         </span>
       </div>
       <div className="flex flex-col items-end gap-0.5">
@@ -107,11 +115,13 @@ function BillRow({ bill, onImageClick, onTogglePaid, formatCurrency }: { bill: B
           onClick={() => onTogglePaid?.(bill._id)}
           className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full transition-colors ${
             bill.isPaid
-              ? 'bg-emerald-50 text-success hover:bg-emerald-100'
-              : 'bg-amber-50 text-warning hover:bg-amber-100 cursor-pointer'
+              ? 'bg-success/15 text-success hover:bg-success/25'
+              : overdue
+                ? 'bg-danger/15 text-danger hover:bg-danger/25 cursor-pointer'
+                : 'bg-warning/15 text-warning hover:bg-warning/25 cursor-pointer'
           }`}
         >
-          {bill.isPaid ? 'Paid ✓' : 'Click to Pay'}
+          {bill.isPaid ? 'Paid ✓' : overdue ? 'Overdue · Pay' : 'Click to Pay'}
         </button>
       </div>
     </div>
@@ -264,6 +274,10 @@ export default function DashboardPage() {
     'Shopping',
   ];
 
+  const overdueBills = bills
+    .filter(isBillOverdue)
+    .sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime());
+
   const upcomingBills = bills
     .filter((b) => {
       if (b.isPaid || !b.dueDate) return false;
@@ -273,6 +287,8 @@ export default function DashboardPage() {
       return diff >= 0 && diff <= 7;
     })
     .sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime());
+
+  const alertBills = [...overdueBills, ...upcomingBills];
 
   const today = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -332,7 +348,7 @@ export default function DashboardPage() {
               )}
             </>
           ) : (
-            <div className="flex items-center gap-2 h-10 px-3.5 bg-bg-card rounded-lg border border-border w-[260px]">
+            <div className="flex items-center gap-2 h-10 px-3.5 bg-bg-card rounded-lg border border-border w-[180px] md:w-[230px] lg:w-[260px]">
               <Search className="w-4 h-4 text-text-muted" />
               <input
                 type="text"
@@ -350,9 +366,9 @@ export default function DashboardPage() {
               className="relative w-10 h-10 rounded-lg bg-bg-card border border-border flex items-center justify-center"
             >
               <Bell className="w-[18px] h-[18px] text-text-primary" />
-              {upcomingBills.length > 0 && (
+              {alertBills.length > 0 && (
                 <span className="absolute -top-1 -right-1 w-4 h-4 bg-danger text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                  {upcomingBills.length}
+                  {alertBills.length}
                 </span>
               )}
             </button>
@@ -368,19 +384,22 @@ export default function DashboardPage() {
                   </button>
                 </div>
                 <div className="max-h-[300px] overflow-y-auto">
-                  {upcomingBills.length === 0 ? (
+                  {alertBills.length === 0 ? (
                     <div className="p-6 text-center text-sm text-text-muted">
-                      No upcoming bills
+                      No upcoming or overdue bills
                     </div>
                   ) : (
-                    upcomingBills.map((bill) => {
+                    alertBills.map((bill) => {
+                      const overdue = isBillOverdue(bill);
+                      const daysOverdue = overdue ? getDaysOverdue(bill.dueDate!) : 0;
                       const due = new Date(bill.dueDate!);
                       const now = new Date();
                       const diffDays = Math.ceil(
                         (due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
                       );
-                      const dueText =
-                        diffDays === 0
+                      const dueText = overdue
+                        ? `Overdue by ${daysOverdue} day${daysOverdue === 1 ? '' : 's'}`
+                        : diffDays === 0
                           ? 'Due today'
                           : diffDays === 1
                             ? 'Due tomorrow'
@@ -390,12 +409,12 @@ export default function DashboardPage() {
                           key={bill._id}
                           className="flex items-center gap-3 px-4 py-3 hover:bg-bg transition-colors"
                         >
-                          <div className="w-2 h-2 rounded-full bg-warning shrink-0" />
+                          <div className={`w-2 h-2 rounded-full shrink-0 ${overdue ? 'bg-danger' : 'bg-warning'}`} />
                           <div className="flex flex-col min-w-0 flex-1">
                             <span className="text-[13px] font-medium text-text-primary truncate">
                               {bill.title}
                             </span>
-                            <span className="text-[11px] text-text-secondary">
+                            <span className={`text-[11px] ${overdue ? 'text-danger font-medium' : 'text-text-secondary'}`}>
                               {dueText}
                             </span>
                           </div>
@@ -470,8 +489,8 @@ export default function DashboardPage() {
                 key={i}
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${
                   alert.type === 'danger'
-                    ? 'bg-red-50 border-red-200'
-                    : 'bg-amber-50 border-amber-200'
+                    ? 'bg-danger/10 border-danger/30'
+                    : 'bg-warning/10 border-warning/30'
                 }`}
               >
                 <AlertTriangle
@@ -504,28 +523,28 @@ export default function DashboardPage() {
               icon={Receipt}
               label="Total Bills"
               value={String(bills.length)}
-              iconBg="bg-indigo-50"
+              iconBg="bg-primary/15"
               iconColor="text-primary"
             />
             <MetricCard
               icon={Wallet}
               label="This Month"
               value={formatCurrency(monthlyTotal)}
-              iconBg="bg-emerald-50"
+              iconBg="bg-success/15"
               iconColor="text-success"
             />
             <MetricCard
               icon={Clock}
               label="Unpaid Bills"
               value={String(unpaidCount)}
-              iconBg="bg-amber-50"
+              iconBg="bg-warning/15"
               iconColor="text-warning"
             />
             <MetricCard
               icon={CalendarClock}
               label="Upcoming"
               value={String(upcomingCount)}
-              iconBg="bg-red-50"
+              iconBg="bg-danger/15"
               iconColor="text-danger"
             />
           </>
@@ -601,8 +620,8 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Right Sidebar — hidden on mobile (chart shown below), visible on tablet+ */}
-        <div className="hidden sm:flex w-full sm:w-[280px] lg:w-[340px] flex-col gap-5 shrink-0">
+        {/* Right Sidebar — hidden on mobile (chart shown below), full-width below on tablet, sidebar on desktop */}
+        <div className="hidden sm:flex w-full lg:w-[340px] flex-col gap-5 shrink-0">
           {/* Spending Overview */}
           <div className="bg-bg-card rounded-xl border border-border p-5">
             <h3 className="font-heading text-base font-semibold text-text-primary mb-4">
@@ -610,11 +629,11 @@ export default function DashboardPage() {
             </h3>
             {loading ? (
               <div className="flex flex-col gap-3">
-                <div className="w-[200px] h-[200px] mx-auto bg-gray-200 rounded-full animate-pulse" />
+                <div className="w-[200px] h-[200px] mx-auto bg-border/60 rounded-full animate-pulse" />
                 {Array.from({ length: 4 }).map((_, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-gray-200 animate-pulse" />
-                    <div className="h-3 bg-gray-200 rounded animate-pulse flex-1" />
+                    <div className="w-2.5 h-2.5 rounded-full bg-border/60 animate-pulse" />
+                    <div className="h-3 bg-border/60 rounded animate-pulse flex-1" />
                   </div>
                 ))}
               </div>

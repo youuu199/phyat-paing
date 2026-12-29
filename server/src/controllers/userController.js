@@ -48,6 +48,9 @@ export const updateProfile = async (req, res, next) => {
     }
 
     if (displayName !== undefined) {
+      if (typeof displayName !== 'string' || displayName.trim().length > 100) {
+        return res.status(400).json({ error: 'Display name must be a string up to 100 characters' });
+      }
       user.displayName = displayName.trim();
     }
 
@@ -174,6 +177,9 @@ export const changePassword = async (req, res, next) => {
   }
 };
 
+const ALLOWED_CURRENCIES = ['MMK', 'USD', 'EUR', 'GBP', 'JPY', 'THB'];
+const ALLOWED_THEMES = ['light', 'dark', 'system'];
+
 /**
  * PATCH /api/v1/users/settings
  * Update settings (currency, theme, budget alerts).
@@ -181,6 +187,13 @@ export const changePassword = async (req, res, next) => {
 export const updateSettings = async (req, res, next) => {
   try {
     const { currency, theme, budgetAlerts } = req.body;
+
+    if (currency !== undefined && !ALLOWED_CURRENCIES.includes(currency)) {
+      return res.status(400).json({ error: `Invalid currency. Must be one of: ${ALLOWED_CURRENCIES.join(', ')}` });
+    }
+    if (theme !== undefined && !ALLOWED_THEMES.includes(theme)) {
+      return res.status(400).json({ error: `Invalid theme. Must be one of: ${ALLOWED_THEMES.join(', ')}` });
+    }
 
     const user = await User.findById(req.userId);
     if (!user) {
@@ -191,19 +204,41 @@ export const updateSettings = async (req, res, next) => {
     if (theme !== undefined) user.theme = theme;
 
     if (budgetAlerts !== undefined) {
+      if (!budgetAlerts || typeof budgetAlerts !== 'object' || Array.isArray(budgetAlerts)) {
+        return res.status(400).json({ error: 'Invalid budgetAlerts payload' });
+      }
       if (!user.budgetAlerts) {
         user.budgetAlerts = {};
       }
       if (budgetAlerts.enabled !== undefined) {
+        if (typeof budgetAlerts.enabled !== 'boolean') {
+          return res.status(400).json({ error: 'budgetAlerts.enabled must be a boolean' });
+        }
         user.budgetAlerts.enabled = budgetAlerts.enabled;
       }
       if (budgetAlerts.monthlyLimit !== undefined) {
-        user.budgetAlerts.monthlyLimit = budgetAlerts.monthlyLimit;
+        const limit = Number(budgetAlerts.monthlyLimit);
+        if (typeof budgetAlerts.monthlyLimit === 'boolean' || !Number.isFinite(limit) || limit < 0) {
+          return res.status(400).json({ error: 'monthlyLimit must be a non-negative number' });
+        }
+        user.budgetAlerts.monthlyLimit = limit;
       }
       if (budgetAlerts.categoryLimits !== undefined) {
-        user.budgetAlerts.categoryLimits = new Map(
-          Object.entries(budgetAlerts.categoryLimits)
-        );
+        if (
+          !budgetAlerts.categoryLimits
+          || typeof budgetAlerts.categoryLimits !== 'object'
+          || Array.isArray(budgetAlerts.categoryLimits)
+        ) {
+          return res.status(400).json({ error: 'categoryLimits must be a key-value object' });
+        }
+        const entries = Object.entries(budgetAlerts.categoryLimits);
+        for (const [k, v] of entries) {
+          const val = Number(v);
+          if (typeof v === 'boolean' || !Number.isFinite(val) || val < 0) {
+            return res.status(400).json({ error: `Invalid category limit for "${k}"` });
+          }
+        }
+        user.budgetAlerts.categoryLimits = new Map(entries.map(([k, v]) => [k, Number(v)]));
       }
     }
 

@@ -57,7 +57,7 @@ function MetricCard({
         </div>
         <div
           className={`flex items-center gap-1 h-5 sm:h-6 px-1.5 sm:px-2 rounded-full text-[10px] sm:text-[11px] font-medium ${
-            up ? 'bg-emerald-50 text-success' : 'bg-amber-50 text-warning'
+            up ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
           }`}
         >
           {up ? (
@@ -377,7 +377,7 @@ export default function AnalyticsPage() {
               value={formatCurrency(totalSpent)}
               change={totalChange.text}
               up={totalChange.up}
-              iconBg="bg-emerald-50"
+              iconBg="bg-success/15"
               iconColor="text-success"
             />
             <MetricCard
@@ -386,7 +386,7 @@ export default function AnalyticsPage() {
               value={formatCurrency(avgBill)}
               change={avgChange.text}
               up={avgChange.up}
-              iconBg="bg-indigo-50"
+              iconBg="bg-primary/15"
               iconColor="text-primary"
             />
             <MetricCard
@@ -395,7 +395,7 @@ export default function AnalyticsPage() {
               value={String(paidCount)}
               change={paidChange.text}
               up={paidChange.up}
-              iconBg="bg-emerald-50"
+              iconBg="bg-success/15"
               iconColor="text-success"
             />
             <MetricCard
@@ -404,7 +404,7 @@ export default function AnalyticsPage() {
               value={String(overdueCount)}
               change={`${overdueCount > 0 ? '+' : ''}${overdueCount}`}
               up={false}
-              iconBg="bg-amber-50"
+              iconBg="bg-warning/15"
               iconColor="text-warning"
             />
           </>

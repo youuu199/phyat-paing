@@ -8,6 +8,7 @@ import uploadRoutes from './routes/upload.js';
 import billRoutes from './routes/billRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
+import folderRoutes from './routes/folderRoutes.js';
 
 const app = express();
 
@@ -61,19 +62,24 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/upload', uploadRoutes);
 app.use('/api/v1/bills', billRoutes);
 app.use('/api/v1/users', userRoutes);
+app.use('/api/v1/folders', folderRoutes);
 
 // Legacy routes (backward compatibility — redirects to v1)
 app.use('/api/auth', authRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/bills', billRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/folders', folderRoutes);
 
 // --------------- Error handler ---------------
 app.use((err, req, res, next) => {
   // Log the error with request context
   req.log.error({ err }, 'Request error');
 
-  const statusCode = err.status || 500;
+  // Map Multer errors cleanly (oversize -> 413, other upload errors -> 400)
+  const statusCode = err.name === 'MulterError'
+    ? (err.code === 'LIMIT_FILE_SIZE' ? 413 : 400)
+    : (err.status || 500);
 
   // In production, send generic error messages to avoid leaking internals
   const message = process.env.NODE_ENV === 'production' && statusCode === 500

@@ -104,6 +104,15 @@ if (removed?.preview.startsWith('blob:')) URL.revokeObjectURL(removed.preview);
 
 ---
 
+## တကယ်ပြင်ဆင်ခဲ့သော React & UI Bug သင်ခန်းစာများ
+
+- **`BillsPage.tsx` Infinite Loading Skeleton:** User မှာ bill 0 ခု ရှိချိန် `/api/v1/bills/months` က `[]` ပြန်လာသဖြင့် `selectedMonth` သည် `undefined` ဖြစ်ပြီး `useEffect` က `setLoading(false)` မခေါ်ဘဲ early return ဖြစ်နေခဲ့သည်။ `refreshMonths()` helper ဖြင့် empty/error state မှာ `setLoading(false)` အမြဲခေါ်ပြီး upload/delete လုပ်ပြီးတိုင်း months ကို refresh လုပ်ပေးထားသည်။
+- **`Toast.tsx` Dark-Mode Contrast:** Hardcoded light background (`bg-emerald-50`) ပေါ်တွင် theme variable `text-text-primary` (dark mode မှာ `#F1F5F9`) သုံးမိ၍ white-on-white ဖြစ်နေခဲ့သည်။ `bg-bg-card` + semantic border (`border-success/40`) + translucent icon pill (`bg-success/15`) သုံးပြီး light/dark/system-dark အားလုံး ရှင်းလင်းအောင် ပြင်ထားသည်။
+- **`Toast.tsx` Auto-Dismiss Timer Reset:** Inline arrow `onDismiss={() => dismiss(t.id)}` ကို `useEffect([onDismiss])` ထဲ ထည့်မိသဖြင့် toast အသစ် တစ်ခု ထပ်ဝင်တိုင်း အဟောင်းတွေရဲ့ 4s timer reset ဖြစ်နေခဲ့သည်။ Stable `dismiss` callback (`useCallback`) ကို တိုက်ရိုက် ပို့ပေးထားသည်။
+- **Timezone-Safe Overdue Status (`client/src/utils/billStatus.ts`):** `new Date(bill.dueDate) < new Date()` အစား local `"YYYY-MM-DD"` string comparison ဖြင့် `isBillOverdue()` နှင့် `getDaysOverdue()` တွက်ထားသဖြင့် Dashboard, Bills, Notifications, နှင့် Calendar အားလုံးတွင် timezone/DST off-by-one bug မဖြစ်ဘဲ `Overdue` badge ကို တိတိကျကျ ပြနိုင်သည်။
+
+---
+
 ## Anti-Patterns Avoided
 
 - ❌ `URL.createObjectURL()` ခေါ်ပြီး `URL.revokeObjectURL()` မခေါ်ဘဲ ထားခြင်း (memory leak)။

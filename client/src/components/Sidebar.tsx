@@ -35,14 +35,14 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
 
   return (
     <aside
-      className={`h-screen bg-bg-sidebar flex flex-col py-7 shrink-0 transition-all duration-200 overflow-hidden ${
+      className={`h-screen bg-bg-sidebar flex flex-col py-7 shrink-0 transition-all duration-200 overflow-visible relative z-30 ${
         collapsed ? 'w-[72px] px-2 items-center' : 'w-[260px] px-5'
       }`}
     >
       {/* Brand */}
       <div className={`flex items-center gap-2.5 px-1 mb-8 ${collapsed ? 'justify-center' : ''}`}>
-        <div className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0 overflow-hidden">
-          <img src="/image-logo.png" alt="Phyat Paing" className="w-5 h-5 object-contain" />
+        <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center shrink-0 overflow-hidden">
+          <img src="/image-logo.png" alt="Phyat Paing" className="w-6 h-6 object-contain" />
         </div>
         {!collapsed && (
           <span className="font-heading text-lg font-bold text-slate-100 whitespace-nowrap">
@@ -109,8 +109,8 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
       </nav>
 
       {/* Profile & Logout */}
-      <div className={`flex items-center gap-3 py-3 rounded-xl bg-white/5 ${
-        collapsed ? 'px-0 justify-center w-12 mt-4' : 'px-1'
+      <div className={`flex items-center rounded-xl bg-white/5 ${
+        collapsed ? 'flex-col gap-2 py-2.5 px-0 justify-center w-12 mt-4' : 'gap-3 py-3 px-1'
       }`}>
         <NavLink
           to="/profile"
@@ -135,15 +135,14 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
             </span>
           </div>
         )}
-        {!collapsed && (
-          <button
-            onClick={logout}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-red-400 transition-colors cursor-pointer"
-            title="Logout"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        )}
+        <button
+          onClick={logout}
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-red-400 transition-colors cursor-pointer shrink-0"
+          title="Logout"
+          aria-label="Logout"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
       </div>
     </aside>
   );

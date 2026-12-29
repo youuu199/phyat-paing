@@ -1,21 +1,91 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CloudUpload,
   FileImage,
+  Folder as FolderIcon,
+  FolderPlus,
   Upload,
   X,
+  ChevronDown,
 } from 'lucide-react';
+import { useAuth } from '../components/AuthContext';
+import { useToast } from '../components/Toast';
 import { useUpload } from '../components/UploadContext';
+import { type Folder, FOLDER_COLORS } from '../types';
+import { buildFolderPathOptions } from '../utils/folders';
 
 export default function UploadPage() {
+  const { apiFetch } = useAuth();
+  const { toast } = useToast();
   const { upload, jobs, removeJob } = useUpload();
+  const [searchParams] = useSearchParams();
   const [dragging, setDragging] = useState(false);
+
+  // Folder picker state
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [selectedFolderId, setSelectedFolderId] = useState<string>(
+    () => searchParams.get('folderId') || ''
+  );
+  const [showNewFolder, setShowNewFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderColor, setNewFolderColor] = useState(FOLDER_COLORS[0]);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+
+  const fetchFolders = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/v1/folders');
+      if (res.ok) {
+        const data = await res.json();
+        setFolders(data.folders || []);
+      }
+    } catch {
+      // ignore — user can still upload unfiled
+    }
+  }, [apiFetch]);
+
+  useEffect(() => {
+    fetchFolders();
+  }, [fetchFolders]);
+
+  const folderOptions = useMemo(() => buildFolderPathOptions(folders), [folders]);
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    setCreatingFolder(true);
+    try {
+      const res = await apiFetch('/api/v1/folders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newFolderName.trim(),
+          color: newFolderColor,
+          parentId: selectedFolderId || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(data.error || 'Failed to create folder', 'error');
+        return;
+      }
+      setFolders((prev) => [...prev, data]);
+      setSelectedFolderId(data._id);
+      setNewFolderName('');
+      setShowNewFolder(false);
+      toast(`Folder "${data.name}" created`, 'success');
+    } catch {
+      toast('Failed to create folder', 'error');
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
 
   const handleFile = useCallback(
     (file: File) => {
-      upload(file);
+      upload(file, selectedFolderId || null);
     },
-    [upload]
+    [upload, selectedFolderId]
   );
 
   const handleDrop = useCallback(
@@ -52,7 +122,86 @@ export default function UploadPage() {
         </span>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 flex-1">
+      {/* Save to Folder Picker */}
+      <div className="bg-bg-card rounded-xl border border-border p-4 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-text-primary shrink-0">
+            <FolderIcon className="w-4 h-4 text-primary" />
+            <span>Save to folder:</span>
+          </div>
+          <div className="relative flex-1 min-w-0 sm:max-w-[340px]">
+            <select
+              value={selectedFolderId}
+              onChange={(e) => setSelectedFolderId(e.target.value)}
+              aria-label="Destination folder"
+              className="w-full h-10 px-3 pr-8 bg-bg rounded-lg border border-border text-[13px] text-text-primary outline-none focus:border-primary appearance-none cursor-pointer"
+            >
+              <option value="">No folder (Unfiled)</option>
+              {folderOptions.map((opt) => (
+                <option key={opt._id} value={opt._id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-text-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowNewFolder((prev) => !prev)}
+            className="flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-lg border border-border bg-bg text-[13px] font-medium text-text-primary hover:border-primary hover:text-primary transition-colors self-start sm:self-auto"
+          >
+            <FolderPlus className="w-4 h-4" />
+            <span>{selectedFolderId ? 'New Subfolder' : 'New Folder'}</span>
+          </button>
+        </div>
+
+        {showNewFolder && (
+          <form onSubmit={handleCreateFolder} className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t border-border">
+            <input
+              type="text"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder={selectedFolderId ? 'Subfolder name...' : 'Folder name (e.g. Home Utilities)...'}
+              maxLength={80}
+              className="flex-1 h-9 px-3 bg-bg rounded-lg border border-border text-[13px] text-text-primary placeholder:text-text-muted outline-none focus:border-primary"
+              required
+              autoFocus
+            />
+            <div className="flex items-center gap-1.5">
+              {FOLDER_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setNewFolderColor(c)}
+                  aria-label={`Color ${c}`}
+                  className={`w-6 h-6 rounded-full transition-transform ${
+                    newFolderColor === c ? 'ring-2 ring-offset-2 ring-primary ring-offset-bg-card scale-110' : ''
+                  }`}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={creatingFolder || !newFolderName.trim()}
+                className="h-9 px-4 bg-primary rounded-lg text-[12px] font-semibold text-white disabled:opacity-50"
+              >
+                {creatingFolder ? 'Creating...' : 'Create'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNewFolder(false)}
+                className="h-9 px-3 rounded-lg border border-border text-[12px] text-text-secondary hover:bg-bg"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      <div className="flex flex-col lg:flex-row gap-5 sm:gap-6 flex-1">
         {/* Drop Zone */}
         <div
           onDragOver={handleDragOver}
@@ -99,8 +248,8 @@ export default function UploadPage() {
           />
         </div>
 
-        {/* Recent Uploads + Tips — stacks below on mobile */}
-        <div className="w-full sm:w-[380px] lg:w-[420px] flex flex-col gap-4 sm:gap-5 shrink-0">
+        {/* Recent Uploads + Tips — stacks below on mobile & tablet */}
+        <div className="w-full lg:w-[380px] xl:w-[420px] flex flex-col gap-4 sm:gap-5 shrink-0">
           <div className="bg-bg-card rounded-xl border border-border p-4 sm:p-5 flex flex-col gap-3 sm:gap-4">
             <span className="font-heading text-[14px] sm:text-[15px] font-semibold text-text-primary">
               Recent Uploads
@@ -149,7 +298,7 @@ export default function UploadPage() {
                       <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
                     )}
                     {job.stage === 'done' && (
-                      <div className="w-6 h-6 rounded-full bg-emerald-50 flex items-center justify-center shrink-0">
+                      <div className="w-6 h-6 rounded-full bg-success/15 flex items-center justify-center shrink-0">
                         <svg className="w-3.5 h-3.5 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                         </svg>
@@ -174,9 +323,9 @@ export default function UploadPage() {
             </span>
             <div className="flex flex-col gap-2">
               {[
+                'Pick a folder above to auto-organize uploaded bills',
                 'Upload multiple bills at once — they process in parallel',
                 'Navigate away freely — uploads continue in the background',
-                'You\'ll get a toast notification when each upload completes',
               ].map((tip, i) => (
                 <div key={i} className="flex items-start gap-2">
                   <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />

@@ -96,10 +96,11 @@ userSchema.methods.incrementLoginAttempts = async function () {
   const result = await this.updateOne({ $inc: { loginAttempts: 1 } });
 
   // Re-read the updated value to decide if we should lock
-  // Use $gte to handle concurrent requests that all push past the threshold
-  await this.updateOne(
-    { loginAttempts: { $gte: 5 }, lockUntil: { $eq: null } },
-    { $set: { lockUntil: Date.now() + 15 * 60 * 1000 } }
+  // Use Model.updateOne (NOT doc.updateOne, which takes update as 1st arg!)
+  // and $gte / null check to handle concurrent requests pushing past the threshold
+  await this.constructor.updateOne(
+    { _id: this._id, loginAttempts: { $gte: 5 }, lockUntil: null },
+    { $set: { lockUntil: new Date(Date.now() + 15 * 60 * 1000) } }
   );
 
   return result;

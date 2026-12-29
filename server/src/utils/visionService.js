@@ -29,6 +29,11 @@ MYANMAR TOTAL KEYWORDS (these indicate the bill total):
 "စုစုပေါင်း", "စုစုပေါင်းငွေ", "ကျသင့်ငွေ", "သွင်းငွေ", "ပေးဆောင်ရန်", "ပေးချေရန်"
 If you see these keywords, the number AFTER them is usually the TOTAL.
 
+MYANMAR DUE DATE KEYWORDS (these indicate the payment due date):
+"နောက်ဆုံးပေးဆောင်ရန်ရက်စွဲ", "နောက်ဆုံးရက်", "ပေးဆောင်ရန်နောက်ဆုံးရက်", "နောက်ဆုံးပေးသွင်းရန်ရက်", "နောက်ဆုံးနေ့", "ကုန်ဆုံးရက်"
+ENGLISH DUE DATE KEYWORDS:
+"Due Date", "Payment Due", "Last Date", "Pay By", "Due By", "Deadline"
+
 CATEGORIES (pick EXACTLY one):
 - "Electricity" — electric utility (YESB, MESC, Yangon Electricity, လျှပ်စစ်)
 - "Water" — water supply (YCDC, City Development, ရေ)
@@ -54,9 +59,10 @@ RULES:
    CRITICAL: Do NOT extract years (2024, 2025, 2026, ၂၀၂၄, ၂၀၂၅, ၂၀၂၆) as amounts. If the image is not a bill or no total amount can be read, return 0.
 3. "category": must be one of Electricity, Water, Internet, Phone, Shopping, Other.
 4. "currency": must be one of MMK, USD, EUR, GBP, JPY, THB.
-5. "rawText": concise transcription of the key visible text on the bill/receipt (header, items/usage, date, total).
+5. "dueDate": extract the payment DUE DATE as ISO format "YYYY-MM-DD". Convert Myanmar numerals first and convert DD-MM-YYYY or DD/MM/YYYY (common on Myanmar bills, e.g. "23-06-2026" → "2026-06-23", "၂၃-၀၆-၂၀၂၆" → "2026-06-23"). Do NOT confuse due date with meter reading date ("မီတာဖတ်သည့်နေ့"), issue/print date, or billing month. If no due date is visible on the bill, return "".
+6. "rawText": concise transcription of the key visible text on the bill/receipt (header, items/usage, date, due date, total).
 
-Return ONLY a valid JSON object with keys: title, amount, category, currency, rawText. No markdown, no explanation.`;
+Return ONLY a valid JSON object with keys: title, amount, category, currency, dueDate, rawText. No markdown, no explanation.`;
 
 let cachedGeminiKey = null;
 let cachedGeminiClient = null;
@@ -87,6 +93,52 @@ function parseAmount(value) {
     return Number.isFinite(num) && num >= 0 ? num : 0;
   }
   return 0;
+}
+
+function formatIsoDate(year, month, day) {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year
+    || dt.getUTCMonth() + 1 !== month
+    || dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Parse and validate a due date string into canonical "YYYY-MM-DD", or null.
+ * Supports Myanmar numerals and DD-MM-YYYY / DD/MM/YYYY (common on Myanmar bills).
+ */
+export function parseDueDate(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = normalizeMyanmarDigits(value).trim();
+  if (!trimmed || /^(null|none|n\/a|-|—)$/i.test(trimmed)) return null;
+
+  // YYYY-MM-DD or YYYY/MM/DD (including ISO datetime prefixes)
+  let m = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/);
+  if (m) {
+    return formatIsoDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY
+  m = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (m) {
+    return formatIsoDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  }
+
+  // Readable date strings (e.g. "23 Jun 2026" or "June 23, 2026")
+  // JS parses these in local time, so read local components to avoid UTC day shift (e.g. UTC+06:30)
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return formatIsoDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
+  }
+
+  return null;
 }
 
 /**
@@ -136,11 +188,13 @@ export function parseAndNormalizeResult(rawOutput, providerName) {
     ? parsed.currency
     : 'MMK';
 
+  const dueDate = parseDueDate(parsed.dueDate);
+
   const rawText = typeof parsed.rawText === 'string'
     ? parsed.rawText.trim()
     : '';
 
-  return { title, amount, category, currency, rawText, provider: providerName };
+  return { title, amount, category, currency, dueDate, rawText, provider: providerName };
 }
 
 function withTimeout(promise, ms, label) {
@@ -183,9 +237,10 @@ async function callGemini(base64Data, mimeType, apiKey) {
             amount: { type: Type.NUMBER },
             category: { type: Type.STRING, enum: VALID_CATEGORIES },
             currency: { type: Type.STRING, enum: VALID_CURRENCIES },
+            dueDate: { type: Type.STRING },
             rawText: { type: Type.STRING },
           },
-          required: ['title', 'amount', 'category', 'currency', 'rawText'],
+          required: ['title', 'amount', 'category', 'currency', 'dueDate', 'rawText'],
         },
       },
     }),
@@ -300,7 +355,7 @@ async function callOpenRouter(base64Data, mimeType, apiKey) {
  *
  * @param {Buffer} imageBuffer - Raw image bytes (from multer req.file.buffer)
  * @param {string} [mimeType='image/jpeg'] - MIME type of the image
- * @returns {Promise<{title: string, amount: number, category: string, currency: string, rawText: string, provider: string}>}
+ * @returns {Promise<{title: string, amount: number, category: string, currency: string, dueDate: string|null, rawText: string, provider: string}>}
  */
 export async function extractBillFromImage(imageBuffer, mimeType = 'image/jpeg') {
   const providers = [
@@ -325,7 +380,7 @@ export async function extractBillFromImage(imageBuffer, mimeType = 'image/jpeg')
       console.log(`[vision] Trying provider "${provider.name}"...`);
       const result = await provider.run(base64Data, mimeType || 'image/jpeg', provider.apiKey);
       console.log(
-        `[vision] ✓ "${provider.name}" OK — title="${result.title}" amount=${result.amount} ${result.currency} category="${result.category}"`
+        `[vision] ✓ "${provider.name}" OK — title="${result.title}" amount=${result.amount} ${result.currency} category="${result.category}" dueDate="${result.dueDate || ''}"`
       );
       return result;
     } catch (err) {

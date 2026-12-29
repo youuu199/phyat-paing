@@ -53,7 +53,16 @@ flowchart LR
 - **Fix:** Cloudinary Dashboard → **Settings → API Keys** တွင် upload/delete လုပ်နိုင်သော role (သို့မဟုတ် default full-access key) ကို သုံးပါ။
 - **Code lesson:** `p-retry` v8 တွင် non-Error object reject ဖြစ်လျှင် `"Non-error was thrown: [object Object]"` ဖြစ်သွားတတ်၍ `normalizeCloudinaryError()` ဖြင့် real `Error` ပြောင်းပြီး `4xx` (except `429`) ကို retry skip လုပ်ထားသည်။
 
-### 5. Windows PowerShell 5.1 Differences
+### 5. Multer `FormData` Fields Arrive as Strings
+- **Symptom:** Edit Bill (`PATCH /api/v1/bills/:id`) တွင် ပုံအသစ်ပါ ပြောင်းတင်လိုက်လျှင် `400 Amount must be a non-negative number` တက်သည်။
+- **Root Cause:** JSON body မှာ `amount` က `number` ဖြစ်သော်လည်း `multipart/form-data` (Multer) မှာ field အားလုံး `string` (ဥပမာ `"25000"`) အဖြစ် ရောက်လာ၍ `typeof amount !== 'number'` မှာ fail ဖြစ်သည်။
+- **Fix:** `billController.js` (`updateBill`) တွင် `const parsedAmount = Number(amount)` ဖြင့် coerce လုပ်ပြီး `Number.isFinite(parsedAmount) && parsedAmount >= 0` စစ်ဆေးထားသည်။
+
+### 6. Real YESB Bill `dueDate` Extraction (`.jfif` / `DD-MM-YYYY`)
+- **Symptom:** တကယ့် YESB ဘေလ်ဓာတ်ပုံ (`images.jfif`) တွင် `နောက်ဆုံးပေးဆောင်ရန်ရက်စွဲ : 23-06-2026` ပါနေသော်လည်း `dueDate` မသိမ်းခဲ့။
+- **Fix:** `visionService.js` prompt + Gemini `responseSchema` တွင် `dueDate` ထည့်ပြီး `parseDueDate()` ဖြင့် `DD-MM-YYYY` / မြန်မာဂဏန်းကို ISO `"YYYY-MM-DD"` ပြောင်းကာ `createBill()` တွင် MongoDB သို့ သိမ်းဆည်းပေးထားသည်။
+
+### 7. Windows PowerShell 5.1 Differences
 - PowerShell 5.1 တွင် `&&` / `||` မရပါ — `;` နှင့် `$LASTEXITCODE` သုံးရသည်။
 - `curl` သည် `Invoke-WebRequest` alias ဖြစ်သဖြင့် JSON API စမ်းသပ်ရာတွင် `Invoke-RestMethod` သို့မဟုတ် Node `fetch()` သုံးပါ။
 - Complex inline `node -e "..."` string များတွင် PowerShell escaping ပြဿနာ မတက်အောင် `@' ... '@ | node --input-type=module` here-string သုံးပါ။
