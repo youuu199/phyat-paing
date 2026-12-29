@@ -1,9 +1,13 @@
 import mongoose from 'mongoose';
 import Bill from '../models/Bill.js';
 import Folder from '../models/Folder.js';
+import User from '../models/User.js';
+import { getOrCreateSystemConfig } from '../models/SystemConfig.js';
 import { uploadToCloudinary, deleteFromCloudinary } from '../utils/cloudinaryStorage.js';
 import { extractBillFromImage } from '../utils/visionService.js';
 import { convertToMMK } from '../utils/currencyConversion.js';
+import { getDailyUploadLimit } from '../utils/adminConfig.js';
+import { decryptSecret } from '../utils/cryptoUtil.js';
 
 /**
  * Validates an optional folderId belongs to the authenticated user.
@@ -47,11 +51,64 @@ export const createBill = async (req, res, next) => {
       return res.status(folderCheck.status).json({ error: folderCheck.error });
     }
 
+    // --- Stage 1b: Load SystemConfig (maintenance, quotas, runtime Vision AI keys) ---
+    const sysConfig = await getOrCreateSystemConfig();
+    if (!req.isAdmin && sysConfig.siteSettings?.maintenanceMode) {
+      return res.status(503).json({
+        error:
+          sysConfig.siteSettings.maintenanceMessage ||
+          'Maintenance mode is active. Please try again shortly.',
+        code: 'MAINTENANCE_MODE',
+      });
+    }
+
+    // --- Stage 1c: Enforce per-user daily upload quota (non-admins) ---
+    if (!req.isAdmin) {
+      const u = await User.findById(req.userId)
+        .select('dailyUploadLimitOverride planId')
+        .lean();
+      const userPlan = sysConfig.plans?.find((p) => p.id === (u?.planId || 'free'));
+      const defaultLimit =
+        sysConfig.siteSettings?.defaultDailyUploadLimit ?? getDailyUploadLimit();
+      const limit =
+        u?.dailyUploadLimitOverride !== null && u?.dailyUploadLimitOverride !== undefined
+          ? u.dailyUploadLimitOverride
+          : userPlan?.dailyUploadLimit !== undefined
+            ? userPlan.dailyUploadLimit
+            : defaultLimit;
+      if (limit > 0) {
+        const startOfDay = new Date();
+        startOfDay.setUTCHours(0, 0, 0, 0);
+        const todayCount = await Bill.countDocuments({
+          userId: req.userId,
+          createdAt: { $gte: startOfDay },
+        });
+        if (todayCount >= limit) {
+          return res.status(429).json({
+            error: `Daily upload limit reached (${limit} bills/day). Try again tomorrow.`,
+            code: 'DAILY_QUOTA_EXCEEDED',
+            limit,
+            used: todayCount,
+          });
+        }
+      }
+    }
+
     // --- Stage 2: Extract structured bill data with Vision AI ---
+    const pk = sysConfig.providerKeys || {};
+    const visionOverrides = {
+      geminiApiKey: decryptSecret(pk.geminiApiKeyEnc),
+      geminiModel: pk.geminiModel || '',
+      groqApiKey: decryptSecret(pk.groqApiKeyEnc),
+      groqModel: pk.groqModel || '',
+      openrouterApiKey: decryptSecret(pk.openrouterApiKeyEnc),
+      openrouterModel: pk.openrouterModel || '',
+    };
     console.log(`[pipeline] Extracting bill from ${req.file.originalname} (${req.file.size} bytes) with Vision AI...`);
     const { title, amount, category, currency, dueDate, rawText, provider } = await extractBillFromImage(
       req.file.buffer,
-      req.file.mimetype
+      req.file.mimetype,
+      visionOverrides
     );
     console.log(`[pipeline] ✓ Vision AI (${provider}) OK — "${title}" | ${amount} ${currency || 'MMK'} | ${category} | due=${dueDate || 'none'}`);
 

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, createContext, useContext } from 'rea
 interface User {
   email: string;
   createdAt: string;
+  isAdmin?: boolean;
 }
 
 interface AuthContextValue {

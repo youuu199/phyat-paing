@@ -67,6 +67,45 @@ const userSchema = new Schema(
         default: {},
       },
     },
+
+    // --- Moderation & Quotas (Admin-managed only) ---
+    isSuspended: {
+      type: Boolean,
+      default: false,
+    },
+    suspendedReason: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+      default: '',
+    },
+    suspendedAt: {
+      type: Date,
+      default: null,
+    },
+    isBanned: {
+      type: Boolean,
+      default: false,
+    },
+    banReason: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+      default: '',
+    },
+    bannedAt: {
+      type: Date,
+      default: null,
+    },
+    planId: {
+      type: String,
+      trim: true,
+      default: 'free',
+    },
+    dailyUploadLimitOverride: {
+      type: Number,
+      default: null,
+    },
   },
   { timestamps: true }
 );

@@ -210,8 +210,8 @@ function withTimeout(promise, ms, label) {
   });
 }
 
-async function callGemini(base64Data, mimeType, apiKey) {
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+async function callGemini(base64Data, mimeType, apiKey, modelOverride) {
+  const model = modelOverride || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
   const ai = getGeminiClient(apiKey);
 
   const response = await withTimeout(
@@ -313,8 +313,8 @@ async function callOpenAICompatible({
   return parseAndNormalizeResult(rawOutput, providerName);
 }
 
-async function callGroq(base64Data, mimeType, apiKey) {
-  const model = process.env.GROQ_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+async function callGroq(base64Data, mimeType, apiKey, modelOverride) {
+  const model = modelOverride || process.env.GROQ_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
   return callOpenAICompatible({
     providerName: 'groq',
     endpoint: 'https://api.groq.com/openai/v1/chat/completions',
@@ -326,8 +326,8 @@ async function callGroq(base64Data, mimeType, apiKey) {
   });
 }
 
-async function callOpenRouter(base64Data, mimeType, apiKey) {
-  const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
+async function callOpenRouter(base64Data, mimeType, apiKey, modelOverride) {
+  const model = modelOverride || process.env.OPENROUTER_MODEL || 'openrouter/free';
   return callOpenAICompatible({
     providerName: 'openrouter',
     endpoint: 'https://openrouter.ai/api/v1/chat/completions',
@@ -352,16 +352,33 @@ async function callOpenRouter(base64Data, mimeType, apiKey) {
  *   3. OpenRouter    (OPENROUTER_API_KEY)
  *
  * Providers without an API key are skipped.
+ * Optional `overrides` allows admin-configured DB keys/models to override env vars.
  *
  * @param {Buffer} imageBuffer - Raw image bytes (from multer req.file.buffer)
  * @param {string} [mimeType='image/jpeg'] - MIME type of the image
+ * @param {object} [overrides={}] - Optional `{ geminiApiKey, geminiModel, groqApiKey, groqModel, openrouterApiKey, openrouterModel }`
  * @returns {Promise<{title: string, amount: number, category: string, currency: string, dueDate: string|null, rawText: string, provider: string}>}
  */
-export async function extractBillFromImage(imageBuffer, mimeType = 'image/jpeg') {
+export async function extractBillFromImage(imageBuffer, mimeType = 'image/jpeg', overrides = {}) {
   const providers = [
-    { name: 'gemini', apiKey: process.env.GEMINI_API_KEY?.trim(), run: callGemini },
-    { name: 'groq', apiKey: process.env.GROQ_API_KEY?.trim(), run: callGroq },
-    { name: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY?.trim(), run: callOpenRouter },
+    {
+      name: 'gemini',
+      apiKey: (overrides?.geminiApiKey || process.env.GEMINI_API_KEY || '').trim(),
+      model: (overrides?.geminiModel || '').trim() || undefined,
+      run: callGemini,
+    },
+    {
+      name: 'groq',
+      apiKey: (overrides?.groqApiKey || process.env.GROQ_API_KEY || '').trim(),
+      model: (overrides?.groqModel || '').trim() || undefined,
+      run: callGroq,
+    },
+    {
+      name: 'openrouter',
+      apiKey: (overrides?.openrouterApiKey || process.env.OPENROUTER_API_KEY || '').trim(),
+      model: (overrides?.openrouterModel || '').trim() || undefined,
+      run: callOpenRouter,
+    },
   ].filter((p) => Boolean(p.apiKey));
 
   if (providers.length === 0) {
@@ -378,7 +395,12 @@ export async function extractBillFromImage(imageBuffer, mimeType = 'image/jpeg')
   for (const provider of providers) {
     try {
       console.log(`[vision] Trying provider "${provider.name}"...`);
-      const result = await provider.run(base64Data, mimeType || 'image/jpeg', provider.apiKey);
+      const result = await provider.run(
+        base64Data,
+        mimeType || 'image/jpeg',
+        provider.apiKey,
+        provider.model
+      );
       console.log(
         `[vision] ✓ "${provider.name}" OK — title="${result.title}" amount=${result.amount} ${result.currency} category="${result.category}" dueDate="${result.dueDate || ''}"`
       );

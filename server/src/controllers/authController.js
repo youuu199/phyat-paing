@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import validator from 'validator';
 import User from '../models/User.js';
+import { getOrCreateSystemConfig } from '../models/SystemConfig.js';
+import { isAdminEmail } from '../utils/adminConfig.js';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = '7d';
@@ -60,6 +62,15 @@ export const register = async (req, res, next) => {
       return res.status(400).json({ error: 'Password must contain at least one number' });
     }
 
+    // Check global registration toggle
+    const sysConfig = await getOrCreateSystemConfig();
+    if (sysConfig.siteSettings && sysConfig.siteSettings.allowRegistrations === false) {
+      return res.status(403).json({
+        error: 'New registrations are currently disabled.',
+        code: 'REGISTRATIONS_DISABLED',
+      });
+    }
+
     // Check for existing user
     const existing = await User.findOne({ email: email.toLowerCase().trim() });
     if (existing) {
@@ -68,7 +79,8 @@ export const register = async (req, res, next) => {
 
     // Hash password and create user
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await User.create({ email, passwordHash });
+    const defaultCurrency = sysConfig.siteSettings?.defaultCurrency || 'MMK';
+    const user = await User.create({ email, passwordHash, currency: defaultCurrency });
 
     const token = makeToken(user._id.toString());
 
@@ -80,6 +92,7 @@ export const register = async (req, res, next) => {
       user: {
         email: user.email,
         createdAt: user.createdAt,
+        isAdmin: isAdminEmail(user.email),
       },
     });
   } catch (err) {
@@ -126,6 +139,25 @@ export const login = async (req, res, next) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
+    // Check ban/suspension AFTER verifying password (prevents user enumeration)
+    if (user.isBanned) {
+      return res.status(403).json({
+        error: user.banReason
+          ? `Account banned: ${user.banReason}`
+          : 'Account permanently banned. Contact support.',
+        code: 'ACCOUNT_BANNED',
+      });
+    }
+
+    if (user.isSuspended) {
+      return res.status(403).json({
+        error: user.suspendedReason
+          ? `Account suspended: ${user.suspendedReason}`
+          : 'Account suspended. Contact support.',
+        code: 'ACCOUNT_SUSPENDED',
+      });
+    }
+
     // Reset login attempts on successful login
     await user.resetLoginAttempts();
 
@@ -139,6 +171,7 @@ export const login = async (req, res, next) => {
       user: {
         email: user.email,
         createdAt: user.createdAt,
+        isAdmin: isAdminEmail(user.email),
       },
     });
   } catch (err) {
@@ -159,7 +192,11 @@ export const getMe = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
-    res.json({ email: user.email, createdAt: user.createdAt });
+    res.json({
+      email: user.email,
+      createdAt: user.createdAt,
+      isAdmin: isAdminEmail(user.email),
+    });
   } catch (err) {
     next(err);
   }

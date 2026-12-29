@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Loader2, Upload, Check, X as XIcon } from 'lucide-react';
 import { ToastProvider } from './components/Toast';
 import { AuthProvider, useAuth } from './components/AuthContext';
+import { AdminAuthProvider, useAdminAuth } from './components/AdminAuthContext';
 import { UploadProvider, useUpload } from './components/UploadContext';
 import AuthPage from './components/AuthPage';
 import AppLayout from './layouts/AppLayout';
@@ -18,6 +19,8 @@ const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage'));
 
 // Initialize theme from localStorage immediately
 initTheme();
@@ -70,6 +73,42 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function AdminProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { token, loading } = useAdminAuth();
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-bg">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  if (!token) {
+    return <Navigate to="/admin/login" replace />;
+  }
+
+  return <>{children}</>;
+}
+
+function AdminLoginGuard() {
+  const { token, loading } = useAdminAuth();
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-bg">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  if (token) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  return <AdminLoginPage />;
+}
+
 function AppRoutes() {
   const { token, loading } = useAuth();
 
@@ -88,6 +127,18 @@ function AppRoutes() {
       </div>
     }>
       <Routes>
+        {/* Dedicated Split Admin Portal */}
+        <Route path="/admin/login" element={<AdminLoginGuard />} />
+        <Route
+          path="/admin/*"
+          element={
+            <AdminProtectedRoute>
+              <AdminPage />
+            </AdminProtectedRoute>
+          }
+        />
+
+        {/* Regular User App */}
         <Route
           path="/login"
           element={token ? <Navigate to="/" replace /> : <AuthPage />}
@@ -181,18 +232,20 @@ function UploadProgressIndicator() {
 function App() {
   return (
     <ToastProvider>
-      <AuthProvider>
-        <ThemeEffect />
-        <Analytics />
-        <UploadProvider>
-          <BrowserRouter>
-            <ErrorBoundary>
-              <AppRoutes />
-              <UploadProgressIndicator />
-            </ErrorBoundary>
-          </BrowserRouter>
-        </UploadProvider>
-      </AuthProvider>
+      <AdminAuthProvider>
+        <AuthProvider>
+          <ThemeEffect />
+          <Analytics />
+          <UploadProvider>
+            <BrowserRouter>
+              <ErrorBoundary>
+                <AppRoutes />
+                <UploadProgressIndicator />
+              </ErrorBoundary>
+            </BrowserRouter>
+          </UploadProvider>
+        </AuthProvider>
+      </AdminAuthProvider>
     </ToastProvider>
   );
 }

@@ -82,6 +82,7 @@ export interface PaginatedBills {
 export interface User {
   email: string;
   createdAt: string;
+  isAdmin?: boolean;
 }
 
 export type Page = 'dashboard' | 'analytics' | 'profile' | 'settings';

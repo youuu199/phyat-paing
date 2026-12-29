@@ -1,18 +1,21 @@
 import jwt from 'jsonwebtoken';
+import User from '../models/User.js';
+import { isAdminEmail } from '../utils/adminConfig.js';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
 /**
- * Express middleware — verifies JWT from httpOnly cookie or Authorization header.
+ * Express middleware — verifies JWT from httpOnly cookie or Authorization header,
+ * confirms the account still exists and is not suspended, and attaches admin status.
  *
  * Checks in order:
  *  1. httpOnly cookie named "token"
  *  2. Authorization header: `Bearer <token>`
  *
- * On success: attaches `req.userId` (the user's MongoDB _id as string)
- * On failure: responds 401 with JSON error
+ * On success: attaches `req.userId`, `req.userEmail`, and `req.isAdmin`
+ * On failure: responds 401 (auth failure) or 403 (suspended account)
  */
-function auth(req, res, next) {
+async function auth(req, res, next) {
   if (!JWT_SECRET) {
     return res.status(500).json({ error: 'Server misconfigured — JWT_SECRET not set' });
   }
@@ -30,12 +33,46 @@ function auth(req, res, next) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
+  let payload;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
-    req.userId = payload.userId;
-    next();
+    payload = jwt.verify(token, JWT_SECRET);
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+
+  try {
+    const user = await User.findById(payload.userId)
+      .select('email isSuspended suspendedReason isBanned banReason')
+      .lean();
+
+    if (!user) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+
+    if (user.isBanned) {
+      return res.status(403).json({
+        error: user.banReason
+          ? `Account banned: ${user.banReason}`
+          : 'Account permanently banned. Contact support.',
+        code: 'ACCOUNT_BANNED',
+      });
+    }
+
+    if (user.isSuspended) {
+      return res.status(403).json({
+        error: user.suspendedReason
+          ? `Account suspended: ${user.suspendedReason}`
+          : 'Account suspended. Contact support.',
+        code: 'ACCOUNT_SUSPENDED',
+      });
+    }
+
+    req.userId = payload.userId;
+    req.userEmail = user.email;
+    req.isAdmin = isAdminEmail(user.email);
+    next();
+  } catch (err) {
+    next(err);
   }
 }
 
