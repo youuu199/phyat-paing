@@ -426,18 +426,20 @@ export default function AnalyticsPage() {
           ) : trends.length === 0 ? (
             <div className="flex-1 flex items-center justify-center text-text-muted text-xs">No data yet</div>
           ) : (
-            <div className="flex items-end gap-1.5 sm:gap-2 flex-1 h-[160px] sm:h-[180px]">
+            <div className="flex items-end gap-1.5 sm:gap-2 flex-1 min-h-[160px] sm:min-h-[180px] h-[160px] sm:h-[180px]">
               {trends.slice(-8).map((t) => {
                 const height = maxTrendTotal > 0 ? (t.total / maxTrendTotal) * 100 : 0;
                 const monthLabel = new Date(t.year, t.month - 1).toLocaleString('en', { month: 'short' });
                 return (
-                  <div key={`${t.year}-${t.month}`} className="flex flex-col items-center gap-1 sm:gap-1.5 flex-1">
+                  <div key={`${t.year}-${t.month}`} className="flex flex-col items-center gap-1 sm:gap-1.5 flex-1 h-full justify-end">
                     <span className="text-[8px] sm:text-[10px] font-mono text-text-muted hidden sm:block">{formatCurrency(t.total)}</span>
-                    <div
-                      className="w-full bg-primary rounded-t-md transition-all hover:bg-primary-dark"
-                      style={{ height: `${Math.max(height, 4)}%` }}
-                      title={`${monthLabel}: ${formatCurrency(t.total)} (${t.count} bills)`}
-                    />
+                    <div className="w-full flex-1 flex items-end">
+                      <div
+                        className="w-full bg-primary rounded-t-md transition-all hover:bg-primary-dark"
+                        style={{ height: `${Math.max(height, 6)}%` }}
+                        title={`${monthLabel}: ${formatCurrency(t.total)} (${t.count} bills)`}
+                      />
+                    </div>
                     <span className="text-[9px] sm:text-[10px] text-text-muted">{monthLabel}</span>
                   </div>
                 );

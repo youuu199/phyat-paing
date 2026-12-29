@@ -1,33 +1,35 @@
+<p align="center">
+  <img src="client/public/logo-full.png" alt="Phyat Paing Logo" width="180" />
+</p>
+
 # 🧾 Phyat Paing (ဖြတ်ပိုင်း) — AI-Powered Bill Organizer
 
 ## 📖 Description
 
-Phyat Paing (ဖြတ်ပိုင်း) is a full-stack MERN web app for managing utility bills. Upload a photo of any bill — electricity, water, internet, phone, or shopping receipt — and the app automatically extracts the data using OCR and AI, converts currencies in real-time, and displays everything on a filterable dashboard with spending analytics.
+Phyat Paing (ဖြတ်ပိုင်း) is a full-stack MERN web app for managing utility bills and receipts. Upload a photo of any bill — electricity, water, internet, phone, or shopping receipt — and the app reads it directly with a **multimodal Vision AI fallback chain** (Google Gemini → Groq Vision → OpenRouter Free Vision), extracts structured fields including **`dueDate`**, converts currencies in real-time, and lets you organize everything into **nested folders** with a filterable dashboard, interactive calendar, and spending analytics.
 
-**Built for Myanmar** — handles YESB electricity bills, YCDC water bills, MPT/Ooredoo phone bills, and more. OCR supports both Myanmar (Burmese) and English text, offline via Tesseract.js. Bills in any currency (USD, EUR, GBP, JPY, THB) are auto-detected and converted to MMK for storage, then displayed in your preferred currency using live exchange rates.
+**Built for Myanmar** — handles YESB electricity bills, YCDC water bills, MPT/Ooredoo phone bills, and retail receipts in both **Myanmar (Burmese)** and **English**, including Myanmar numerals (`၀–၉`) and due-date keywords (`နောက်ဆုံးပေးဆောင်ရန်ရက်စွဲ`, `နောက်ဆုံးရက်`). Bills in any currency (USD, EUR, GBP, JPY, THB) are auto-detected and converted to MMK for storage, then displayed in your preferred currency using live exchange rates.
 
 ## ❓ The Problem
 
 Managing household bills in Myanmar is tedious and error-prone:
 
-- **Paper bills pile up** — electricity, water, internet, phone bills stack up with no central place to track them
-- **Manual data entry** — typing bill amounts and details into spreadsheets is slow and mistakes are common
+- **Paper bills pile up** — electricity, water, internet, and phone bills stack up with no central place to track them
+- **Manual data entry** — typing bill amounts and due dates into spreadsheets is slow and mistakes are common
 - **Myanmar language barrier** — most bill management apps only support English; Myanmar utility bills are in Burmese script
 - **No spending visibility** — without tracking, it's hard to know where your money goes month-to-month
 - **Missed payments** — forgetting due dates leads to late fees and service interruptions
 
 ## ✅ The Solution
 
-Phyat Paing eliminates manual bill management with an automated pipeline:
+Phyat Paing eliminates manual bill management with an automated single-step Vision AI pipeline:
 
-1. **📸 Snap & Upload** — take a photo of any bill (JPEG, PNG, WebP, etc.)
-2. **👁️ OCR Extraction** — Tesseract.js reads both Myanmar and English text, offline and free
-3. **🤖 AI Classification** — Cohere Command A automatically categorizes the bill (Electricity, Water, Internet, Phone, Shopping, Other) and extracts the title and amount
-4. **📊 Dashboard & Analytics** — view all bills in a filterable grid, track spending with donut and line charts, set budget alerts
-5. **⏰ Bill Management** — set due dates, mark bills as paid/unpaid, set up recurring bills that auto-create monthly/quarterly/yearly
-6. **📤 Export** — download bills as CSV or PDF for record-keeping
-
-No API keys needed for OCR (runs offline). No subscription fees. Just upload and track.
+1. **📸 Snap & Upload** — drag & drop or upload bill images (JPEG, PNG, WebP, GIF, BMP, TIFF up to 10 MB)
+2. **🤖 Vision AI Extraction** — reads the image directly using free-tier multimodal models with automatic fallback (**Gemini → Groq → OpenRouter**), extracting `title`, `amount`, `category`, `currency`, `dueDate`, and `rawText`
+3. **🛡️ Pre-Upload Validation** — rejects non-bills or unreadable amounts with HTTP `422` *before* consuming Cloudinary storage
+4. **🗂️ Nested Folder Organization** — organize bills into color-coded folders and nested subfolders (up to depth 5)
+5. **📊 Dashboard, Calendar & Analytics** — filter, track overdue bills, browse months/years easily, view charts, and set budget alerts
+6. **📤 Export** — download formula-safe CSV spreadsheets for record-keeping
 
 ## 🚀 Live Demo
 
@@ -53,112 +55,110 @@ No API keys needed for OCR (runs offline). No subscription fees. Just upload and
 
 ## How It Works
 
-```
+```text
 📸 Upload bill image
-  → ☁️ Cloudinary (image storage)
-  → 👁️ Tesseract.js OCR (Myanmar + English text extraction, offline)
-  → 🤖 Cohere Command A (structured JSON classification)
-  → 🗄️ MongoDB (bill storage)
-  → 📊 React Dashboard (filter, search, edit, delete)
-  → 📈 Analytics (spending charts, budget alerts)
-  → ⏰ Bill Management (due dates, recurring, payment tracking)
-  → 📤 Export (CSV, PDF)
+  → 🤖 Vision AI Extract (Gemini → Groq → OpenRouter fallback)
+       • title, amount, category, currency, dueDate, rawText
+       • Converts Myanmar numerals (၀–၉) & DD-MM-YYYY → ISO YYYY-MM-DD
+  → 🛡️ Validate (HTTP 422 if unreadable or missing total — before uploading)
+  → 💱 Convert foreign currency to MMK (live rates from open.er-api.com)
+  → ☁️ Upload validated image to Cloudinary
+  → 🗄️ Save to MongoDB (with optional folderId; cleans up Cloudinary on DB error)
+  → 📊 React Dashboard, Folder Tree, Calendar, Analytics & CSV Export
 ```
 
 ## Features
 
 ### Core
-- 🔐 **User auth** — Register / login with JWT, httpOnly cookies, per-user bill isolation
-- 📤 **Upload bills** — JPEG, PNG, WebP images (10MB max), background uploads continue when navigating away
-- 👁️ **OCR** — Extracts text from Myanmar (Burmese) and English bills, offline via Tesseract.js
-- 🤖 **AI classification** — Auto-detects category (Electricity, Water, Internet, Phone, Shopping, Other) + currency
-- 💱 **Real-time currency** — Auto-detects bill currency (USD, EUR, GBP, JPY, THB, MMK), converts to MMK for storage, displays in user's selected currency with live rates from open.er-api.com
-- 🛡️ **Validation** — Rejects unrecognized bills (no amount / unknown title) with descriptive alerts
-- ⚡ **Concurrent uploads** — Worker pool handles multiple OCR jobs in parallel
-- 📊 **Dashboard** — Overview with total bills, spending, unpaid count, upcoming bills, category breakdown
-- 🔍 **Search & filter** — By title, category (7 tabs), and month navigation
-- ✏️ **Edit bills** — Update title, amount, category, due date, recurring settings, and replace bill image
-- 🗑️ **Delete** — Removes bill from MongoDB and Cloudinary (with confirmation)
-- 📅 **Month navigation** — Browse bills month-by-month with prev/next arrows and dropdown
-- 🌙 **Dark mode** — Light / Dark / System theme (applies instantly, saved to backend)
-- 📱 **Responsive** — Mobile-first with sidebar navigation
+- 🔐 **User auth** — Register / login with JWT, httpOnly cookies, and strict per-user data isolation
+- 📤 **Upload bills** — Multi-file drag & drop (JPEG, PNG, WebP, GIF, BMP, TIFF; 10 MB max), background uploads that continue when navigating away, optional target folder picker
+- 🤖 **Vision AI extraction** — Single-step extraction for English & Myanmar bills via **Gemini → Groq → OpenRouter** fallback (including Myanmar numerals and automatic `dueDate` detection)
+- ⚠️ **Overdue detection** — Timezone-safe overdue calculation, red overdue badges & alerts, and clean `"No due date"` indicators when absent
+- 💱 **Real-time currency** — Auto-detects bill currency (`MMK`, `USD`, `EUR`, `GBP`, `JPY`, `THB`), stores in MMK, displays in your selected currency with live rates
+- 🗂️ **Nested Folders** — 2-column **Folder Tree Sidebar + Bills Table** on `/bills` with:
+  - Folders & nested subfolders up to depth 5 with custom color labels
+  - `All Bills` and `Unfiled (N)` views + clickable folder tags inside bill rows
+  - Inline expand/collapse tree, hover quick actions (New Subfolder, Edit, Delete), bulk-add existing bills modal, and direct upload into a folder (`/upload?folderId=...`)
+  - Safe cascade delete (deleting a folder moves contained bills to `Unfiled` — never deletes bills)
+- 📊 **Dashboard** — Metrics overview, category tabs, budget alerts, upcoming & overdue highlights
+- 🔍 **Search & filter** — Search by title, filter by category, and browse month-by-month with prev/next arrows & dropdown
+- ✏️ **Edit & delete** — Update title, amount, category, due date, folder assignment, recurring settings, or replace bill image; delete removes from both MongoDB and Cloudinary
+- 🌙 **Dark / Light / System theme** — Theme-aware semantic colors, crisp contrast across cards/toasts/icons, toned-down login branding, thin 6px custom scrollbars, and conditional `Paid` progress colors (neutral at `0/N`, amber when partial, green when all paid)
+- 📱 **Responsive** — Mobile-first bottom nav, collapsible mobile folder tree, compact icon sidebar with tooltips on tablet (`640px–1024px`), and full 2-column layout on desktop
 
 ### Spending Analytics
-- 📊 **Category pie chart** — Donut chart showing spending breakdown by category (Recharts)
-- 📈 **Monthly trend chart** — Bar chart showing spending over time
-- 💰 **Budget alerts** — Monthly limit + per-category limits with danger (over) and warning (80%+) alerts on dashboard
-- 📋 **Period filters** — Week / Month / Quarter / Year with trend comparison and dynamic insights
+- 📊 **Category breakdown** — Donut chart and progress bars by category (Recharts)
+- 📈 **Monthly trend chart** — Spending trends over time
+- 💰 **Budget alerts** — Monthly limit + per-category limits with danger (over) and warning (80%+) banners on Dashboard
+- 📋 **Period filters** — Week / Month / Quarter / Year with period-over-period comparison and dynamic insights
 
 ### Calendar
-- 📅 **Interactive calendar** — Bills shown as chips on due dates
-- 📋 **Day details** — Click any day to see bills and toggle payment
-- 📊 **Month stats** — Total amount, paid/unpaid/overdue counts
-- ⏰ **Upcoming bills** — Next 30 days sidebar
+- 📅 **Interactive calendar** — Bills displayed on due dates with overdue styling
+- 🗓️ **Month & Year Picker popover** — Jump across months (`Jan`–`Dec` grid with bill-count/overdue badges) and years easily
+- 📋 **Day details & upcoming** — Click any date to inspect bills, toggle paid status, and view next-30-days upcoming bills
 
 ### Profile & Settings
-- 👤 **Profile** — Display name, avatar upload (Cloudinary), account stats (total bills, paid, spent)
-- 🔑 **Change password** — With validation (8 chars + 1 number)
-- 💱 **Currency selector** — Choose from 6 currencies (MMK, USD, EUR, GBP, JPY, THB)
-- 🎨 **Theme** — Light / Dark / System (applies instantly)
+- 👤 **Profile** — Display name, avatar upload (Cloudinary), account statistics
+- 🔑 **Change password** — Enforces minimum 8 characters with at least one number
+- 💱 **Currency selector** — 6 supported currencies (`MMK`, `USD`, `EUR`, `GBP`, `JPY`, `THB`)
+- 🎨 **Theme** — Light / Dark / System (applies instantly, persisted to backend)
 - 💰 **Budget alerts** — Toggle on/off, monthly limit, per-category limits
-- 📄 **CSV export** — Download all bills as spreadsheet
+- 📄 **CSV export** — Download spreadsheet with formula-injection protection
 
 ### Background Uploads
-- ⚡ **Fire-and-forget** — Uploads continue when navigating away from upload page
-- 📊 **Progress indicator** — Floating bottom-right shows active uploads with dismiss buttons
-- 🔔 **Toast notifications** — Success/error alerts on completion
-- 📁 **Multi-file** — Upload multiple bills in parallel
+- ⚡ **Fire-and-forget** — Uploads continue while navigating across pages
+- 📊 **Progress indicator** — Floating bottom-right status widget with dismiss actions
+- 🔔 **Toast notifications** — Theme-aware success/error alerts with independent auto-dismiss timers
 
-### Security
-- 🔒 **httpOnly cookies** — JWT tokens stored in httpOnly cookies (XSS-safe)
-- 🛡️ **Rate limiting** — Auth endpoints (20/15min), upload endpoints (10/min)
-- 🔐 **Account lockout** — Locks after 5 failed attempts for 15 minutes
-- 🛡️ **Helmet** — Security headers (CSP, X-Frame-Options, HSTS)
-- 🔑 **Strong passwords** — Minimum 8 characters with at least one number
-- ✉️ **Email validation** — Proper email format validation
-- 🚫 **CORS** — Strict origin validation in production
-- 🧹 **Error sanitization** — Generic error messages in production
+### Security (Red-Team Hardened)
+- 🔒 **JWT + httpOnly cookies** — Rejects unsigned (`alg:none`), forged, wrong-secret, expired, and malformed tokens
+- 🛡️ **NoSQL injection & type-confusion protection** — Strict string/type validation on auth, query filters, and settings payloads
+- 🚫 **Upload hardening** — Blocks SVG XSS, HTML, JS, and oversized files; maps Multer errors to `400` / `413`
+- 🔐 **Atomic brute-force lockout** — Locks account with HTTP `423` after 5 failed login attempts (15 minutes)
+- 👤 **Strict IDOR isolation** — Ownership enforced across bills, folders, bill-to-folder assignments, and Cloudinary deletes
+- 🧹 **Mass-assignment & CSV safety** — Explicit field allowlists on register/update/settings; formula-injection neutralization (`'` prefix on `=`, `+`, `-`, `@`, `\t`, `\r`) in CSV exports
+- 🧱 **Input & pagination safety** — `ObjectId` validation (`400`), clamped pagination bounds, Helmet headers, auth/upload rate limiting, and strict CORS in production
 
 ### Reliability
-- 🔄 **Retry logic** — Cloudinary and Cohere API calls retry on failure (2 retries)
-- ⏱️ **Request timeout** — 120s timeout prevents hung requests
-- 🛑 **Graceful shutdown** — Closes DB connections and Tesseract workers on SIGTERM/SIGINT
-- 🚫 **No silent fallback** — Production fails hard if MongoDB is unreachable
-- 📍 **Proper cache path** — Tesseract uses temp directory (works on any machine)
+- 🔄 **Multi-provider Vision AI fallback** — Automatically skips unconfigured providers and falls back on rate limits/errors (`Gemini → Groq → OpenRouter`)
+- ☁️ **Cloudinary error normalization & smart retry** — Retries transient failures and skips non-`429` `4xx` errors
+- ⏱️ **Request timeout & rollback** — 120s timeout plus automatic Cloudinary cleanup if MongoDB write fails
+- 🛑 **Graceful shutdown** — Cleanly closes DB connections and HTTP server on `SIGTERM`/`SIGINT`
+- 🚫 **Production safety** — Fails fast if MongoDB is unreachable in production (no silent in-memory fallback)
 
 ## Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | React 19 + TypeScript + Vite |
+| **Frontend** | React 19 + TypeScript + Vite 8 + Tailwind CSS v4 |
 | **Backend** | Node.js + Express 5 |
 | **Database** | MongoDB Atlas + Mongoose 9 |
 | **Image Storage** | Cloudinary |
-| **OCR** | Tesseract.js (offline, no API keys needed) |
-| **AI Classification** | Cohere Command A |
-| **Auth** | JWT (jsonwebtoken + bcryptjs) + httpOnly cookies |
+| **Vision AI** | Google Gemini (`@google/genai`), Groq Vision, OpenRouter Free Vision |
+| **Auth** | JWT (`jsonwebtoken` + `bcryptjs`) + httpOnly cookies |
 | **File Upload** | Multer (memory storage) |
-| **Charts** | Recharts (pie + bar charts) |
-| **Scheduling** | node-cron (recurring bills) |
+| **Charts** | Recharts |
+| **Scheduling** | `node-cron` (recurring bills) |
 | **Logging** | Pino (structured JSON in production) |
-| **Security** | Helmet, express-rate-limit, cookie-parser |
+| **Security** | Helmet, `express-rate-limit`, `cookie-parser`, `validator` |
 | **Icons** | Lucide React |
-| **Currency** | open.er-api.com (live rates, no API key needed) |
+| **Currency** | `open.er-api.com` (live rates, no API key needed) |
+| **Testing** | Node.js built-in test runner (`node --test`) + `mongodb-memory-server` |
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js ≥ 18
-- MongoDB Atlas cluster (or local MongoDB, or auto-fallback to in-memory for development)
+- Node.js ≥ 20 (**Node.js 24+** recommended for running client TypeScript tests natively via `node --test`)
+- MongoDB Atlas cluster (or local MongoDB; auto-falls back to `mongodb-memory-server` in development)
 - Cloudinary account (free tier works)
-- Cohere API key
+- At least one Vision AI API key: **Google Gemini** (recommended), **Groq**, or **OpenRouter**
 
 ### Setup
 
 ```bash
 # Clone
-git clone git@github.com:youuu199/phyat-paing.git
+git clone https://github.com/youuu199/phyat-paing.git
 cd phyat-paing
 
 # Install dependencies
@@ -176,13 +176,24 @@ cp server/.env.example server/.env
 ```env
 MONGODB_URI=mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/bill-organizer?retryWrites=true&w=majority
 PORT=5000
+NODE_ENV=development
+JWT_SECRET=<random-256-bit-secret>
+
+# Vision AI Providers (free tiers, tried in order: Gemini → Groq → OpenRouter)
+# Set at least one key; unconfigured providers are skipped automatically.
+GEMINI_API_KEY=<your-gemini-api-key>
+# GEMINI_MODEL=gemini-2.5-flash  # Optional model override
+GROQ_API_KEY=<your-groq-api-key>
+# GROQ_MODEL=meta-llama/llama-4-scout-17b-16e-instruct
+OPENROUTER_API_KEY=<your-openrouter-api-key>
+# OPENROUTER_MODEL=openrouter/free
+
+# Cloudinary (image storage)
 CLOUDINARY_CLOUD_NAME=<your-cloud-name>
 CLOUDINARY_API_KEY=<your-api-key>
 CLOUDINARY_API_SECRET=<your-api-secret>
-COHERE_API_KEY=<your-cohere-api-key>
-JWT_SECRET=<random-256-bit-secret>
+
 FRONTEND_URL=http://localhost:5173
-COHERE_MODEL=command-a-plus-05-2026
 LOG_LEVEL=debug
 ```
 
@@ -201,8 +212,23 @@ The Vite dev server proxies `/api/*` requests to the Express backend automatical
 ### Demo Mode (no API keys needed)
 
 ```bash
-cd server && node src/stub.js   # Mock backend with 6 demo bills
+cd server && node src/stub.js   # Mock backend with demo bills
 cd client && npm run dev        # http://localhost:5173
+```
+
+## Testing
+
+The project includes **48 automated tests** covering API integration, nested folders, currency conversion, Vision AI parsing/fallbacks, red-team security, and frontend utilities:
+
+```bash
+# Backend tests (34 tests across 7 suites — uses in-memory MongoDB)
+cd server && npm test
+
+# Frontend utility tests (14 tests across 4 suites — native TypeScript runner)
+cd client && npm test
+
+# Frontend typecheck & production build
+cd client && npm run build
 ```
 
 ## API Endpoints
@@ -221,17 +247,27 @@ cd client && npm run dev        # http://localhost:5173
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/v1/bills` | Upload bill image → full pipeline (Cloudinary → OCR → AI → MongoDB) |
-| `GET` | `/api/v1/bills` | List bills (`?category=`, `?year=`, `?month=`, `?limit=`, `?skip=`) |
+| `POST` | `/api/v1/bills` | Upload bill image (+ optional `folderId`) → Vision AI → validate → MMK convert → Cloudinary → MongoDB |
+| `GET` | `/api/v1/bills` | List bills (`?category=`, `?year=`, `?month=`, `?folderId=<id\|unfiled>`, `?limit=`, `?skip=`) |
 | `GET` | `/api/v1/bills/months` | Available year-month periods with bill counts |
 | `GET` | `/api/v1/bills/stats` | Spending summary grouped by category |
 | `GET` | `/api/v1/bills/trends` | Monthly spending totals (`?months=12`) |
 | `GET` | `/api/v1/bills/upcoming` | Bills due in the next 7 days |
-| `GET` | `/api/v1/bills/export` | Export bills as CSV (`?year=`, `?month=`) |
-| `PATCH` | `/api/v1/bills/:id` | Update bill (title, amount, category, dueDate, recurring) |
+| `GET` | `/api/v1/bills/export` | Export bills as formula-safe CSV (`?year=`, `?month=`) |
+| `PATCH` | `/api/v1/bills/:id` | Update bill (title, amount, category, dueDate, folderId, recurring, optional image replacement) |
 | `PATCH` | `/api/v1/bills/:id/payment` | Toggle paid/unpaid status |
 | `POST` | `/api/v1/bills/:id/recurring` | Set recurring schedule (`monthly`, `quarterly`, `yearly`) |
 | `DELETE` | `/api/v1/bills/:id` | Delete a bill (removes from MongoDB and Cloudinary) |
+
+### Folders
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/folders` | List all user folders (with bill/subfolder counts) and `unfiledCount` |
+| `POST` | `/api/v1/folders` | Create a folder or nested subfolder (max depth 5, color label) |
+| `PATCH` | `/api/v1/folders/:id` | Rename, recolor, or move folder (blocks circular moves) |
+| `DELETE` | `/api/v1/folders/:id` | Delete folder & descendant subfolders (contained bills move safely to `Unfiled`) |
+| `POST` | `/api/v1/folders/:id/bills` | Bulk-assign/move existing bills (`{ billIds }`) into a folder |
 
 ### Users
 
@@ -271,11 +307,10 @@ cd client && npm run dev        # http://localhost:5173
 All bills are stored in **MMK (Myanmar Kyat)** as the base currency.
 
 ### Pipeline
-1. OCR extracts text → amount (e.g., `$145.67`)
-2. Cohere AI detects currency from bill text (symbols, company names, language)
-3. Backend converts to MMK using live rates (`1 USD ≈ 2,103 MMK`)
-4. Stored in MongoDB with `amount` (MMK), `originalCurrency`, `originalAmount`
-5. Frontend converts MMK to user's selected currency for display
+1. Vision AI extracts amount and detects currency from symbols, company names, and language (e.g., `$145.67` → `USD`)
+2. Backend converts to MMK using live rates (`1 USD ≈ 2,103 MMK`)
+3. Stored in MongoDB with `amount` (MMK), `originalCurrency`, `originalAmount`
+4. Frontend converts MMK to user's selected currency for display
 
 ### Supported Currencies
 | Currency | Code | Symbol | Example Rate |
@@ -290,65 +325,82 @@ All bills are stored in **MMK (Myanmar Kyat)** as the base currency.
 ### Rate Source
 Live rates from [open.er-api.com](https://open.er-api.com) (free, no API key required). Rates are cached for 1 hour. Falls back to hardcoded rates if the API is unavailable.
 
+## Burmese Learning Guide (`learn/`)
+
+A structured, code-grounded study guide in **Burmese (Myanmar)** covering the entire architecture, backend, Vision AI pipeline, frontend state, debugging lessons, and interview exercises is available at [`learn/README.md`](learn/README.md) (9 markdown guides).
+
 ## Project Structure
 
-```
-pyat-paing/
-├── client/                          # React + TypeScript + Vite
+```text
+phyat-paing/
+├── client/                          # React 19 + TypeScript + Vite 8 + Tailwind v4
+│   ├── public/
+│   │   ├── image-logo.png           # Cropped icon mark (brand & favicon)
+│   │   └── logo-full.png            # Full wordmark logo
 │   ├── src/
 │   │   ├── App.tsx                  # Routes, theme, lazy loading, upload indicator
-│   │   ├── types.ts                 # Shared TypeScript interfaces
+│   │   ├── index.css                # Tailwind v4 theme tokens & thin custom scrollbars
+│   │   ├── types.ts                 # Shared TypeScript interfaces (Bill, Folder, etc.)
 │   │   ├── hooks/
 │   │   │   ├── useCurrency.ts       # Live currency conversion hook
+│   │   │   ├── useBreakpoint.ts     # Responsive breakpoint helper (mobile/tablet/desktop)
 │   │   │   └── useTheme.ts          # Global theme store (localStorage + backend)
 │   │   ├── utils/
+│   │   │   ├── billStatus.ts        # Timezone-safe overdue & due-date formatting
 │   │   │   ├── currency.ts          # Currency formatting & conversion
+│   │   │   ├── folders.ts           # Folder tree, breadcrumb & descendant helpers
 │   │   │   └── nav.ts               # Navigation config
 │   │   ├── components/
-│   │   │   ├── AuthContext.tsx       # JWT auth, apiFetch
-│   │   │   ├── AuthPage.tsx         # Login/register
-│   │   │   ├── UploadContext.tsx     # Background upload state + events
-│   │   │   ├── Sidebar.tsx          # Navigation + profile + avatar
-│   │   │   ├── Toast.tsx            # Toast notifications
-│   │   │   └── ErrorBoundary.tsx    # React error boundary
+│   │   │   ├── AuthContext.tsx      # JWT auth, apiFetch
+│   │   │   ├── AuthPage.tsx         # Login/register (slate-indigo theme)
+│   │   │   ├── UploadContext.tsx    # Background upload state + folder support + events
+│   │   │   ├── Sidebar.tsx          # Navigation (full desktop / compact tablet) + profile
+│   │   │   ├── Toast.tsx            # Theme-aware toast notifications
+│   │   │   ├── ErrorBoundary.tsx    # React error boundary
+│   │   │   └── ui/Skeleton.tsx      # Responsive loading skeletons
 │   │   ├── layouts/
-│   │   │   └── AppLayout.tsx        # Sidebar + outlet
+│   │   │   └── AppLayout.tsx        # Responsive Sidebar / MobileNav + outlet
 │   │   └── pages/
-│   │       ├── DashboardPage.tsx     # Overview + metrics + budget alerts
-│   │       ├── BillsPage.tsx         # Bill list + month navigation + edit
-│   │       ├── UploadPage.tsx        # Drag & drop + recent uploads
-│   │       ├── AnalyticsPage.tsx     # Charts + insights + period filters
-│   │       ├── CalendarPage.tsx      # Interactive calendar + day details
-│   │       ├── SettingsPage.tsx      # Currency, theme, budget, export
-│   │       └── ProfilePage.tsx       # Avatar, name, password, stats
+│   │       ├── DashboardPage.tsx    # Overview + metrics + budget alerts
+│   │       ├── BillsPage.tsx        # 2-column Folder Tree + Bills Table + modals
+│   │       ├── UploadPage.tsx       # Drag & drop + folder picker + recent uploads
+│   │       ├── AnalyticsPage.tsx    # Charts + insights + period filters
+│   │       ├── CalendarPage.tsx     # Interactive calendar + Month/Year picker popover
+│   │       ├── SettingsPage.tsx     # Currency, theme, budget, export
+│   │       └── ProfilePage.tsx      # Avatar, name, password, stats
+│   ├── tests/                       # Frontend unit tests (14 tests)
 │   └── vite.config.ts               # Vite config + /api proxy + code splitting
-├── server/                          # Express + Mongoose + Cloudinary + Tesseract + Cohere
+├── server/                          # Express 5 + Mongoose 9 + Cloudinary + Vision AI
 │   ├── src/
 │   │   ├── app.js                   # Express app with middleware + routes
 │   │   ├── server.js                # Bootstrap: env → MongoDB → Express + shutdown
 │   │   ├── models/
-│   │   │   ├── Bill.js              # Bill schema (currency, amount, recurring, payment)
-│   │   │   └── User.js              # User schema (profile, settings, budget alerts)
+│   │   │   ├── Bill.js              # Bill schema (currency, dueDate, folderId, recurring, payment)
+│   │   │   ├── Folder.js            # Nested folder schema (parentId, color, user scoping)
+│   │   │   └── User.js              # User schema (profile, settings, lockout, budget alerts)
 │   │   ├── controllers/
-│   │   │   ├── billController.js    # CRUD + pipeline + currency conversion
+│   │   │   ├── billController.js    # CRUD + Vision AI pipeline + CSV export
+│   │   │   ├── folderController.js  # Folder tree CRUD + bulk bill assign + safe delete
 │   │   │   ├── authController.js    # Register / login / logout / change-password
 │   │   │   └── userController.js    # Profile / settings / avatar / rates
 │   │   ├── routes/
 │   │   │   ├── billRoutes.js        # /api/v1/bills (rate limited)
+│   │   │   ├── folderRoutes.js      # /api/v1/folders (auth required)
 │   │   │   ├── authRoutes.js        # /api/v1/auth (rate limited)
 │   │   │   ├── userRoutes.js        # /api/v1/users (auth required)
 │   │   │   └── upload.js            # /api/v1/upload (Cloudinary only)
 │   │   ├── middleware/
-│   │   │   ├── upload.js            # Multer memoryStorage config
+│   │   │   ├── upload.js            # Multer memoryStorage + MIME allowlist (blocks SVG)
 │   │   │   └── auth.js              # JWT verification (cookie + header)
 │   │   └── utils/
-│   │       ├── cloudinaryStorage.js # upload/delete with retry
-│   │       ├── ocrService.js        # Tesseract.js scheduler pool (eng+mya)
-│   │       ├── cohereService.js     # AI classification + currency detection
+│   │       ├── visionService.js     # Gemini → Groq → OpenRouter fallback + dueDate parser
+│   │       ├── cloudinaryStorage.js # Upload/delete with error normalization & smart retry
 │   │       ├── currencyConversion.js # Live rates + MMK conversion
 │   │       ├── recurringService.js  # Daily cron for recurring bills
 │   │       └── logger.js            # Pino structured logger
+│   ├── tests/                       # Integration, folders, currency, vision & red-team tests (34 tests)
 │   └── .env.example                 # Environment variables template
+├── learn/                           # Burmese study guides (9 markdown files)
 ├── slides/
 │   ├── presentation.md              # Marp presentation slides
 │   └── screenshots/                 # Playwright screenshots
@@ -369,12 +421,11 @@ pyat-paing/
 
 ### Architecture
 
-```
+```text
 Frontend (Vercel) → Backend (Render) → MongoDB Atlas
      ↓                    ↓
   Static site        Express API
-  /api/* proxy       Tesseract OCR
-                     Cohere AI
+  /api/* proxy       Vision AI (Gemini → Groq → OpenRouter)
                      Cloudinary
                      node-cron (recurring)
 ```
@@ -382,23 +433,10 @@ Frontend (Vercel) → Backend (Render) → MongoDB Atlas
 ### Quick Deploy
 
 1. **Fork/clone this repository**
-
-2. **Set up MongoDB Atlas:**
-   - Create a free cluster at [MongoDB Atlas](https://cloud.mongodb.com)
-   - Get your connection string
-   - Add Render IPs to the whitelist: `0.0.0.0/0` (or specific IPs)
-
-3. **Set up Vercel:**
-   - Connect your GitHub repo to [Vercel](https://vercel.com)
-   - Set root directory to `client/`
-   - The `vercel.json` auto-configures `/api/*` rewrites to the backend
-
-4. **Set up Render:**
-   - Create a new Web Service at [Render](https://render.com)
-   - Connect your GitHub repo, set root directory to `server/`
-   - Add environment variables (see table below)
-
-5. **Push to main** — both Vercel and Render auto-deploy on push
+2. **Set up MongoDB Atlas** — create a free cluster, copy the connection string, and configure IP access
+3. **Set up Vercel** — connect your repo, set root directory to `client/` (`vercel.json` proxies `/api/*`)
+4. **Set up Render** — create a Web Service with root directory `server/` and add the environment variables below
+5. **Push to `main`** — Vercel and Render auto-deploy on push
 
 ### Environment Variables (Production)
 
@@ -408,10 +446,12 @@ Frontend (Vercel) → Backend (Render) → MongoDB Atlas
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name | `your-cloud-name` |
 | `CLOUDINARY_API_KEY` | Cloudinary API key | `123456789` |
 | `CLOUDINARY_API_SECRET` | Cloudinary API secret | `your-secret` |
-| `COHERE_API_KEY` | Cohere API key | `your-cohere-key` |
+| `GEMINI_API_KEY` | Google Gemini API key (primary Vision AI) | `your-gemini-key` |
+| `GEMINI_MODEL` | Gemini model override (optional) | `gemini-2.5-flash` |
+| `GROQ_API_KEY` | Groq API key (fallback 1, optional) | `your-groq-key` |
+| `OPENROUTER_API_KEY` | OpenRouter API key (fallback 2, optional) | `your-openrouter-key` |
 | `JWT_SECRET` | JWT secret for auth | `random-256-bit-secret` |
 | `FRONTEND_URL` | Vercel frontend URL (for CORS) | `https://phyat-paing.vercel.app` |
-| `COHERE_MODEL` | Cohere model name (optional) | `command-a-plus-05-2026` |
 | `LOG_LEVEL` | Log level (optional) | `info` |
 
 ### Health Check
