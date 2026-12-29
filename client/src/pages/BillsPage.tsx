@@ -314,20 +314,31 @@ export default function BillsPage() {
   const [showMonthDropdown, setShowMonthDropdown] = useState(false);
 
   // Fetch available months
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await apiFetch('/api/v1/bills/months');
-        if (res.ok) {
-          const data = await res.json();
-          setMonths(data);
-          if (data.length > 0) {
-            setSelectedMonthIndex(0); // default to latest month
-          }
+  const refreshMonths = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/v1/bills/months');
+      if (res.ok) {
+        const data: MonthEntry[] = await res.json();
+        setMonths(data);
+        if (data.length === 0) {
+          setBills([]);
+          setHasMore(false);
+          setSelectedMonthIndex(0);
+          setLoading(false);
+        } else {
+          setSelectedMonthIndex((prev) => Math.min(prev, data.length - 1));
         }
-      } catch { /* silent */ }
-    })();
+      } else {
+        setLoading(false);
+      }
+    } catch {
+      setLoading(false);
+    }
   }, [apiFetch]);
+
+  useEffect(() => {
+    refreshMonths();
+  }, [refreshMonths]);
 
   const selectedMonth = months[selectedMonthIndex];
 
@@ -355,18 +366,9 @@ export default function BillsPage() {
   // Re-fetch months and bills when a new upload completes
   useEffect(() => {
     return onBillUpload(() => {
-      // Re-fetch months
-      (async () => {
-        try {
-          const res = await apiFetch('/api/v1/bills/months');
-          if (res.ok) {
-            const data = await res.json();
-            setMonths(data);
-          }
-        } catch { /* silent */ }
-      })();
+      refreshMonths();
     });
-  }, [apiFetch]);
+  }, [refreshMonths]);
 
   const goToPrevMonth = () => {
     setSelectedMonthIndex((prev) => Math.min(prev + 1, months.length - 1));
@@ -423,6 +425,7 @@ export default function BillsPage() {
       const res = await apiFetch(`/api/v1/bills/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setBills((prev) => prev.filter((b) => b._id !== id));
+        refreshMonths();
         toast('Bill deleted successfully', 'success');
       } else {
         toast('Failed to delete bill', 'error');

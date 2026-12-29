@@ -1,20 +1,20 @@
 import mongoose from 'mongoose';
 import Bill from '../models/Bill.js';
 import { uploadToCloudinary, deleteFromCloudinary } from '../utils/cloudinaryStorage.js';
-import { extractTextFromImage } from '../utils/ocrService.js';
-import { classifyBillData } from '../utils/cohereService.js';
+import { extractBillFromImage } from '../utils/visionService.js';
 import { convertToMMK } from '../utils/currencyConversion.js';
 
 /**
  * POST /api/bills
  *
- * Full pipeline: upload image → Cloudinary → Tesseract OCR → Cohere AI → MongoDB.
+ * Full pipeline: Vision AI (Gemini → Groq → OpenRouter) → validate → convert currency → Cloudinary → MongoDB.
  * Scoped to the authenticated user (req.userId set by auth middleware).
  *
  * Expects: multipart/form-data with field name "image"
  * Returns: 201 + the created bill document (JSON)
  */
 export const createBill = async (req, res, next) => {
+  let uploadResult = null;
   try {
     // --- Stage 1: Validate file is present ---
     if (!req.file) {
@@ -23,41 +23,16 @@ export const createBill = async (req, res, next) => {
       });
     }
 
-    // --- Stage 2: Upload to Cloudinary ---
-    console.log(`[pipeline] Uploading ${req.file.originalname} (${req.file.size} bytes) to Cloudinary...`);
-    const uploadResult = await uploadToCloudinary(
+    // --- Stage 2: Extract structured bill data with Vision AI ---
+    console.log(`[pipeline] Extracting bill from ${req.file.originalname} (${req.file.size} bytes) with Vision AI...`);
+    const { title, amount, category, currency, rawText, provider } = await extractBillFromImage(
       req.file.buffer,
-      req.file.originalname,
       req.file.mimetype
     );
-    console.log(`[pipeline] ✓ Cloudinary OK — ${uploadResult.url}`);
+    console.log(`[pipeline] ✓ Vision AI (${provider}) OK — "${title}" | ${amount} ${currency || 'MMK'} | ${category}`);
 
-    // --- Stage 3: OCR via Tesseract.js ---
-    console.log('[pipeline] Extracting text with Tesseract OCR...');
-    const rawText = await extractTextFromImage(req.file.buffer);
-    console.log(`[pipeline] ✓ Tesseract OK — ${rawText.length} chars extracted`);
-
-    // --- Stage 4: AI classification via Cohere ---
-    console.log('[pipeline] Classifying with Cohere...');
-    const { title, amount, category, currency } = await classifyBillData(rawText);
-    console.log(`[pipeline] ✓ Cohere OK — "${title}" | ${amount} ${currency || 'MMK'} | ${category}`);
-
-    // --- Stage 4.25: Convert to MMK if bill is in foreign currency ---
-    const amountInMMK = await convertToMMK(amount, currency || 'MMK');
-    if (currency && currency !== 'MMK') {
-      console.log(`[pipeline] Converting ${amount} ${currency} → ${amountInMMK} MMK`);
-    }
-
-    // --- Stage 4.5: Validate extracted data ---
+    // --- Stage 3: Validate extracted data BEFORE uploading to Cloudinary ---
     if (!amount || amount <= 0 || title === 'Unknown Bill') {
-      // Clean up the Cloudinary upload — don't keep orphaned images
-      try {
-        await deleteFromCloudinary(uploadResult.publicId);
-        console.log(`[pipeline] ✗ Cleaned up Cloudinary image: ${uploadResult.publicId}`);
-      } catch (cleanupErr) {
-        console.warn(`[pipeline] ⚠ Cleanup failed: ${cleanupErr.message}`);
-      }
-
       const reason = !amount || amount <= 0
         ? 'No total amount could be detected in this image. Please upload a clearer bill or receipt that shows the price.'
         : 'This bill could not be identified. Please upload a clearer image of a utility bill or receipt.';
@@ -65,11 +40,26 @@ export const createBill = async (req, res, next) => {
       return res.status(422).json({
         error: reason,
         code: 'UNRECOGNIZED_BILL',
-        detail: { title, amount, currency, category },
+        detail: { title, amount, currency, category, provider },
       });
     }
 
-    // --- Stage 5: Save to MongoDB (scoped to user, amount stored in MMK) ---
+    // --- Stage 4: Convert to MMK if bill is in foreign currency ---
+    const amountInMMK = await convertToMMK(amount, currency || 'MMK');
+    if (currency && currency !== 'MMK') {
+      console.log(`[pipeline] Converting ${amount} ${currency} → ${amountInMMK} MMK`);
+    }
+
+    // --- Stage 5: Upload validated bill image to Cloudinary ---
+    console.log(`[pipeline] Uploading ${req.file.originalname} to Cloudinary...`);
+    uploadResult = await uploadToCloudinary(
+      req.file.buffer,
+      req.file.originalname,
+      req.file.mimetype
+    );
+    console.log(`[pipeline] ✓ Cloudinary OK — ${uploadResult.url}`);
+
+    // --- Stage 6: Save to MongoDB (scoped to user, amount stored in MMK) ---
     const bill = await Bill.create({
       userId: req.userId,
       title,
@@ -85,6 +75,14 @@ export const createBill = async (req, res, next) => {
 
     res.status(201).json(bill);
   } catch (err) {
+    if (uploadResult?.publicId) {
+      try {
+        await deleteFromCloudinary(uploadResult.publicId);
+        console.log(`[pipeline] ✗ Cleaned up Cloudinary image after error: ${uploadResult.publicId}`);
+      } catch (cleanupErr) {
+        console.warn(`[pipeline] ⚠ Cleanup failed: ${cleanupErr.message}`);
+      }
+    }
     console.error('[pipeline] ✗ Failed:', err.message);
     next(err);
   }
@@ -346,9 +344,13 @@ export const updateBill = async (req, res, next) => {
       });
     }
 
-    // Validate amount if provided
-    if (amount !== undefined && (typeof amount !== 'number' || amount < 0)) {
-      return res.status(400).json({ error: 'Amount must be a non-negative number' });
+    // Validate amount if provided (FormData sends strings via Multer)
+    let parsedAmount;
+    if (amount !== undefined && amount !== '') {
+      parsedAmount = Number(amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+        return res.status(400).json({ error: 'Amount must be a non-negative number' });
+      }
     }
 
     // Validate recurring interval if provided
@@ -388,7 +390,7 @@ export const updateBill = async (req, res, next) => {
 
     // Apply text field updates
     if (title !== undefined) bill.title = title;
-    if (amount !== undefined) bill.amount = amount;
+    if (parsedAmount !== undefined) bill.amount = parsedAmount;
     if (category !== undefined) bill.category = category;
     if (dueDate !== undefined) bill.dueDate = dueDate ? new Date(dueDate) : null;
     if (isRecurring !== undefined) bill.isRecurring = isRecurring;

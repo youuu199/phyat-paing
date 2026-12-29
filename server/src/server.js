@@ -2,7 +2,6 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import app from './app.js';
 import connectDB from './config/db.js';
-import { shutdownOCR } from './utils/ocrService.js';
 import { startRecurringService } from './utils/recurringService.js';
 
 const PORT = process.env.PORT || 5000;
@@ -15,9 +14,6 @@ async function gracefulShutdown(signal) {
     // Close MongoDB connection
     await mongoose.connection.close();
     console.log('MongoDB connection closed');
-
-    // Terminate Tesseract workers
-    await shutdownOCR();
 
     console.log('Graceful shutdown complete');
     process.exit(0);

@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     rootDir: server
-    buildCommand: npm install && node --input-type=module -e "import('tesseract.js').then(m => m.createWorker('eng+mya'))"
+    buildCommand: npm install
     startCommand: node src/server.js
     envVars:
       - key: NODE_ENV
@@ -17,7 +17,11 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
-      - key: COHERE_API_KEY
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
         sync: false
       - key: JWT_SECRET
         generateValue: true

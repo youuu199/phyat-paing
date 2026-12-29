@@ -20,7 +20,6 @@ const connectDB = async () => {
       });
 
       // SIGINT/SIGTERM handled by server.js gracefulShutdown()
-      // Do NOT register a handler here — it would exit before Tesseract workers are terminated
 
       return;
     } catch (err) {

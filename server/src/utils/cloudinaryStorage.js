@@ -18,6 +18,28 @@ import pRetry from 'p-retry';
 
 let configured = false;
 
+const RETRY_OPTIONS = {
+  retries: 2,
+  minTimeout: 1000,
+  shouldRetry: ({ error }) => !(error.status >= 400 && error.status < 500 && error.status !== 429),
+};
+
+function normalizeCloudinaryError(err) {
+  const message = err?.message
+    || err?.error?.message
+    || (typeof err === 'string' ? err : JSON.stringify(err));
+  const httpCode = err?.http_code || err?.error?.http_code || err?.status;
+
+  const normalized = err instanceof Error ? err : new Error(message || 'Cloudinary request failed');
+  if (!normalized.message) {
+    normalized.message = message || 'Cloudinary request failed';
+  }
+  if (httpCode) {
+    normalized.status = httpCode;
+  }
+  return normalized;
+}
+
 function ensureConfig() {
   if (configured) return;
 
@@ -60,7 +82,7 @@ export async function uploadToCloudinary(buffer, originalname, mimetype) {
         context: `originalname=${originalname}`,
       },
       (err, result) => {
-        if (err) return reject(err);
+        if (err) return reject(normalizeCloudinaryError(err));
         resolve({
           url: result.secure_url,
           publicId: result.public_id,
@@ -71,7 +93,7 @@ export async function uploadToCloudinary(buffer, originalname, mimetype) {
     stream.end(buffer);
   });
 
-  return pRetry(doUpload, { retries: 2, minTimeout: 1000 });
+  return pRetry(doUpload, RETRY_OPTIONS);
 }
 
 /**
@@ -83,12 +105,16 @@ export async function deleteFromCloudinary(publicId) {
   ensureConfig();
 
   const doDelete = async () => {
-    const result = await cloudinary.uploader.destroy(publicId, {
-      resource_type: 'image',
-      invalidate: true,
-    });
-    return result;
+    try {
+      const result = await cloudinary.uploader.destroy(publicId, {
+        resource_type: 'image',
+        invalidate: true,
+      });
+      return result;
+    } catch (err) {
+      throw normalizeCloudinaryError(err);
+    }
   };
 
-  return pRetry(doDelete, { retries: 2, minTimeout: 1000 });
+  return pRetry(doDelete, RETRY_OPTIONS);
 }
