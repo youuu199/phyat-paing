@@ -38,6 +38,11 @@ Phyat Paing eliminates manual bill management with an automated single-step Visi
 | **Frontend** | https://phyat-paing.vercel.app/ |
 | **Backend** | https://bill-organizer-api.onrender.com/ |
 
+## 📚 Documentation
+
+- **[User Guide (English)](USER_GUIDE.md)** — Step-by-step walkthrough for end users, plans/quotas, support requests, and the Admin Portal
+- **[Developer Study Guide (Burmese / Myanmar)](learn/README.md)** — 11-chapter code-grounded learning guide covering architecture, backend, DB, security, Vision AI, frontend, RBAC, and testing
+
 ## 📸 Screenshots
 
 | Page | Preview |
@@ -218,10 +223,10 @@ cd client && npm run dev        # http://localhost:5173
 
 ## Testing
 
-The project includes **48 automated tests** covering API integration, nested folders, currency conversion, Vision AI parsing/fallbacks, red-team security, and frontend utilities:
+The project includes **62 automated tests** covering API integration, nested folders, currency conversion, Vision AI parsing/fallbacks, admin/RBAC/plans, support inbox, red-team security, and frontend utilities:
 
 ```bash
-# Backend tests (34 tests across 7 suites — uses in-memory MongoDB)
+# Backend tests (48 tests across 9 suites — uses in-memory MongoDB)
 cd server && npm test
 
 # Frontend utility tests (14 tests across 4 suites — native TypeScript runner)
