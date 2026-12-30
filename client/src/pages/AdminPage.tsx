@@ -28,12 +28,23 @@ import {
   Copy,
   Check,
   Save,
+  Pencil,
+  X,
+  MessageSquare,
+  Send,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useAdminAuth } from '../components/AdminAuthContext';
 import { useToast } from '../components/Toast';
 import { formatCurrency } from '../utils/currency';
+import type {
+  SupportTicketSummary,
+  SupportTicketDetail,
+  SupportTicketStatus,
+  SupportTicketType,
+} from '../types';
 
-type AdminTab = 'overview' | 'users' | 'tokens' | 'pricing' | 'settings';
+type AdminTab = 'overview' | 'users' | 'inbox' | 'tokens' | 'pricing' | 'settings';
 
 interface AdminOverview {
   users: {
@@ -56,6 +67,11 @@ interface AdminOverview {
   };
   folders: { total: number };
   apiTokens: { active: number };
+  support?: {
+    open: number;
+    pendingUpgrades: number;
+    unreadByAdmin: number;
+  };
   dailyUploads: Array<{ date: string; count: number }>;
   system: {
     environment: string;
@@ -84,6 +100,7 @@ interface AdminUserRow {
   isBanned: boolean;
   banReason: string;
   planId: string;
+  planName?: string;
   dailyUploadLimitOverride: number | null;
   effectiveDailyLimit: number;
   billCount: number;
@@ -95,6 +112,9 @@ interface PlanOption {
   id: string;
   name: string;
   dailyUploadLimit: number;
+  maxFolders?: number;
+  monthlyPriceMMK?: number;
+  active?: boolean;
 }
 
 interface ProviderKeyStatus {
@@ -147,6 +167,7 @@ interface SiteSettings {
 const NAV_TABS: Array<{ id: AdminTab; label: string; icon: React.ElementType; superAdminOnly?: boolean }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'users', label: 'Users', icon: Users },
+  { id: 'inbox', label: 'Inbox', icon: MessageSquare },
   { id: 'tokens', label: 'API Tokens', icon: KeyRound, superAdminOnly: true },
   { id: 'pricing', label: 'Pricing', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings },
@@ -317,9 +338,12 @@ export default function AdminPage() {
     action: 'ban' | 'suspend';
     reason: string;
   } | null>(null);
-  const [editingQuotaId, setEditingQuotaId] = useState<string | null>(null);
-  const [quotaDraft, setQuotaDraft] = useState('');
-  const [planDraft, setPlanDraft] = useState('free');
+  const [quotaModal, setQuotaModal] = useState<{
+    user: AdminUserRow;
+    planId: string;
+    useCustomQuota: boolean;
+    customQuota: string;
+  } | null>(null);
 
   // API Tokens & Provider Keys state
   const [providerKeys, setProviderKeys] = useState<Record<'gemini' | 'groq' | 'openrouter', ProviderKeyStatus> | null>(null);
@@ -344,6 +368,40 @@ export default function AdminPage() {
 
   // Site Settings state
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
+
+  // Inbox (Support Tickets & Upgrade Requests) state
+  const [inboxTickets, setInboxTickets] = useState<SupportTicketSummary[]>([]);
+  const [inboxTotal, setInboxTotal] = useState(0);
+  const [inboxCounts, setInboxCounts] = useState({ unreadCount: 0, pendingUpgrades: 0, openCount: 0 });
+  const [inboxLoading, setInboxLoading] = useState(false);
+  const [inboxStatusFilter, setInboxStatusFilter] = useState('all');
+  const [inboxTypeFilter, setInboxTypeFilter] = useState('all');
+  const [inboxSearch, setInboxSearch] = useState('');
+  const [debouncedInboxSearch, setDebouncedInboxSearch] = useState('');
+  const [inboxSkip, setInboxSkip] = useState(0);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [selectedTicket, setSelectedTicket] = useState<SupportTicketDetail | null>(null);
+  const [selectedTicketUser, setSelectedTicketUser] = useState<{
+    _id: string;
+    email: string;
+    displayName: string;
+    role: 'user' | 'admin' | 'superadmin';
+    planId: string;
+    planName: string;
+    dailyUploadLimitOverride: number | null;
+    effectiveDailyLimit: number;
+  } | null>(null);
+  const [inboxReply, setInboxReply] = useState('');
+  const [decisionNote, setDecisionNote] = useState('');
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedInboxSearch(inboxSearch.trim());
+      setInboxSkip(0);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [inboxSearch]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -426,16 +484,140 @@ export default function AdminPage() {
     }
   }, [adminFetch]);
 
+  const loadInbox = useCallback(async () => {
+    setInboxLoading(true);
+    try {
+      const params = new URLSearchParams({
+        status: inboxStatusFilter,
+        type: inboxTypeFilter,
+        limit: String(PAGE_SIZE),
+        skip: String(inboxSkip),
+      });
+      if (debouncedInboxSearch) params.set('search', debouncedInboxSearch);
+      const res = await adminFetch(`/api/v1/admin/tickets?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        setInboxTickets(data.tickets || []);
+        setInboxTotal(data.total || 0);
+        if (data.counts) setInboxCounts(data.counts);
+      }
+    } finally {
+      setInboxLoading(false);
+    }
+  }, [adminFetch, inboxStatusFilter, inboxTypeFilter, debouncedInboxSearch, inboxSkip]);
+
+  const loadInboxThread = useCallback(
+    async (id: string) => {
+      const res = await adminFetch(`/api/v1/admin/tickets/${id}`);
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedTicket(data.ticket);
+        setSelectedTicketUser(data.userSummary || null);
+        setInboxTickets((prev) =>
+          prev.map((t) => (t._id === id ? { ...t, unreadByAdmin: false } : t))
+        );
+        loadOverview();
+      } else {
+        toast('Failed to load ticket details', 'error');
+      }
+    },
+    [adminFetch, toast, loadOverview]
+  );
+
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
 
   useEffect(() => {
     if (activeTab === 'users') loadUsers();
+    else if (activeTab === 'inbox') loadInbox();
     else if (activeTab === 'tokens' && isSuperAdmin) loadTokens();
     else if (activeTab === 'pricing' && !pricingLoaded) loadPricing();
     else if (activeTab === 'settings' && !siteSettings) loadSettings();
-  }, [activeTab, isSuperAdmin, loadUsers, loadTokens, loadPricing, loadSettings, pricingLoaded, siteSettings]);
+  }, [activeTab, isSuperAdmin, loadUsers, loadInbox, loadTokens, loadPricing, loadSettings, pricingLoaded, siteSettings]);
+
+  const handleInboxReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket || !inboxReply.trim()) return;
+    setBusy(true);
+    try {
+      const res = await adminFetch(`/api/v1/admin/tickets/${selectedTicket._id}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: inboxReply.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(body.error || 'Failed to send reply', 'error');
+        return;
+      }
+      setSelectedTicket(body.ticket);
+      setInboxReply('');
+      toast('Reply sent', 'success');
+      await Promise.all([loadInbox(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInboxStatus = async (status: SupportTicketStatus) => {
+    if (!selectedTicket) return;
+    setBusy(true);
+    try {
+      const res = await adminFetch(`/api/v1/admin/tickets/${selectedTicket._id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(body.error || 'Failed to update status', 'error');
+        return;
+      }
+      setSelectedTicket(body.ticket);
+      toast(`Ticket marked ${status}`, 'success');
+      await Promise.all([loadInbox(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInboxDecision = async (decision: 'approved' | 'rejected') => {
+    if (!selectedTicket) return;
+    setBusy(true);
+    try {
+      const res = await adminFetch(`/api/v1/admin/tickets/${selectedTicket._id}/decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, note: decisionNote.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(body.error || 'Decision failed', 'error');
+        return;
+      }
+      setSelectedTicket(body.ticket);
+      setDecisionNote('');
+      if (body.updatedUser && selectedTicketUser) {
+        setSelectedTicketUser({
+          ...selectedTicketUser,
+          planId: body.updatedUser.planId,
+          planName:
+            decision === 'approved' && selectedTicket.requestedPlanName
+              ? selectedTicket.requestedPlanName
+              : selectedTicketUser.planName,
+          dailyUploadLimitOverride: body.updatedUser.dailyUploadLimitOverride,
+        });
+      }
+      toast(
+        decision === 'approved' ? 'Request approved & applied' : 'Request declined',
+        'success'
+      );
+      await Promise.all([loadInbox(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleChangeRole = async (row: AdminUserRow, nextRole: 'user' | 'admin') => {
     setBusy(true);
@@ -544,13 +726,16 @@ export default function AdminPage() {
     }
   };
 
-  const handleSaveQuotaAndPlan = async (user: AdminUserRow) => {
-    const trimmed = quotaDraft.trim();
+  const handleSaveQuotaAndPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quotaModal) return;
+
     let dailyUploadLimit: number | null = null;
-    if (trimmed !== '') {
+    if (quotaModal.useCustomQuota) {
+      const trimmed = quotaModal.customQuota.trim();
       const parsed = Number(trimmed);
-      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 1000) {
-        toast('Quota must be blank (plan default), 0 (unlimited), or 1–1000', 'error');
+      if (trimmed === '' || !Number.isInteger(parsed) || parsed < 0 || parsed > 1000) {
+        toast('Custom quota must be an integer between 0 (unlimited) and 1000', 'error');
         return;
       }
       dailyUploadLimit = parsed;
@@ -558,18 +743,18 @@ export default function AdminPage() {
 
     setBusy(true);
     try {
-      const res = await adminFetch(`/api/v1/admin/users/${user._id}/quota`, {
+      const res = await adminFetch(`/api/v1/admin/users/${quotaModal.user._id}/quota`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dailyUploadLimit, planId: planDraft }),
+        body: JSON.stringify({ planId: quotaModal.planId, dailyUploadLimit }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast(body.error || 'Failed to update quota/plan', 'error');
+        toast(body.error || 'Failed to update plan & quota', 'error');
         return;
       }
-      toast(`Updated ${user.email}`, 'success');
-      setEditingQuotaId(null);
+      toast(`Updated plan & quota for ${quotaModal.user.email}`, 'success');
+      setQuotaModal(null);
       await loadUsers();
     } finally {
       setBusy(false);
@@ -713,7 +898,18 @@ export default function AdminPage() {
         toast(body.error || 'Failed to save pricing plans', 'error');
         return;
       }
-      setPlans(body.plans || plans);
+      const nextPlans: PricingPlan[] = body.plans || plans;
+      setPlans(nextPlans);
+      setPlanOptions(
+        nextPlans.map((p) => ({
+          id: p.id,
+          name: p.name,
+          dailyUploadLimit: p.dailyUploadLimit,
+          maxFolders: p.maxFolders,
+          monthlyPriceMMK: p.monthlyPriceMMK,
+          active: p.active !== false,
+        }))
+      );
       toast('Pricing plans saved', 'success');
     } finally {
       setBusy(false);
@@ -764,21 +960,32 @@ export default function AdminPage() {
         </div>
 
         <nav className="flex flex-col gap-1 flex-1">
-          {visibleTabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors text-left ${
-                activeTab === tab.id
-                  ? 'bg-primary-dark text-white font-semibold'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
-              }`}
-            >
-              <tab.icon className="w-4 h-4 shrink-0" />
-              <span>{tab.label}</span>
-            </button>
-          ))}
+          {visibleTabs.map((tab) => {
+            const inboxUnread =
+              tab.id === 'inbox'
+                ? Math.max(inboxCounts.unreadCount, overview?.support?.unreadByAdmin ?? 0)
+                : 0;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors text-left ${
+                  activeTab === tab.id
+                    ? 'bg-primary-dark text-white font-semibold'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                }`}
+              >
+                <tab.icon className="w-4 h-4 shrink-0" />
+                <span className="flex-1">{tab.label}</span>
+                {inboxUnread > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white">
+                    {inboxUnread}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="pt-4 border-t border-white/10 flex flex-col gap-2">
@@ -982,6 +1189,19 @@ export default function AdminPage() {
                   <HealthRow label="Gemini Vision" ok={Boolean(overview?.system.visionProviders.gemini)} />
                   <HealthRow label="Groq Vision" ok={Boolean(overview?.system.visionProviders.groq)} />
                   <HealthRow label="OpenRouter Vision" ok={Boolean(overview?.system.visionProviders.openrouter)} />
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('inbox')}
+                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-bg border border-border hover:border-primary/60 transition-colors text-left"
+                  >
+                    <span className="text-xs font-medium text-text-primary inline-flex items-center gap-1.5">
+                      <MessageSquare className="w-3.5 h-3.5 text-primary" />
+                      Support Inbox
+                    </span>
+                    <span className="text-[11px] font-semibold text-primary">
+                      {overview?.support?.pendingUpgrades ?? 0} pending · {overview?.support?.unreadByAdmin ?? 0} unread
+                    </span>
+                  </button>
                 </div>
                 <div className="pt-1 text-[11px] text-text-muted flex items-center justify-between">
                   <span>
@@ -1060,14 +1280,14 @@ export default function AdminPage() {
               </div>
 
               <div className="overflow-x-auto">
-                <div className="min-w-[820px]">
+                <div className="min-w-[840px]">
                   <div className="flex items-center h-11 px-4 bg-bg text-text-muted text-xs font-semibold">
                     <div className="flex-1 min-w-[180px] pr-2">User</div>
                     <div className="w-[105px] shrink-0 pr-2">Role</div>
                     <div className="w-[95px] shrink-0 pr-2">Activity</div>
-                    <div className="w-[155px] shrink-0 pr-2">Plan & Quota</div>
-                    <div className="w-[95px] shrink-0 pr-2">Status</div>
-                    <div className="w-[165px] shrink-0 text-right">Actions</div>
+                    <div className="w-[175px] shrink-0 pr-2">Plan & Quota</div>
+                    <div className="w-[100px] shrink-0 pr-2">Status</div>
+                    <div className="w-[170px] shrink-0 text-right">Actions</div>
                   </div>
 
                   {usersLoading && users.length === 0 ? (
@@ -1080,11 +1300,16 @@ export default function AdminPage() {
                     </div>
                   ) : (
                     users.map((row) => {
-                      const isEditing = editingQuotaId === row._id;
                       const isSelf = row.email === admin?.email;
                       const isProtected =
                         row.role === 'superadmin' || isSelf || (!isSuperAdmin && row.role === 'admin');
+                      const canEditQuota = isSuperAdmin || row.role === 'user';
                       const canEditRole = isSuperAdmin && row.role !== 'superadmin' && !isSelf;
+                      const displayPlanName =
+                        planOptions.find((p) => p.id === (row.planId || 'free'))?.name ||
+                        row.planName ||
+                        row.planId ||
+                        'Free';
                       return (
                         <div
                           key={row._id}
@@ -1123,64 +1348,57 @@ export default function AdminPage() {
                             <div className="text-text-muted">{row.todayUploadCount} today · {row.folderCount}f</div>
                           </div>
 
-                          <div className="w-[155px] shrink-0 pr-2">
-                            {isEditing ? (
-                              <div className="flex flex-col gap-1">
-                                <div className="flex items-center gap-1">
-                                  <select
-                                    value={planDraft}
-                                    onChange={(e) => setPlanDraft(e.target.value)}
-                                    className="h-7 px-1 bg-bg border border-border rounded text-[11px] text-text-primary outline-none flex-1 min-w-0"
-                                  >
-                                    {(planOptions.length ? planOptions : [{ id: 'free', name: 'Free', dailyUploadLimit: 20 }]).map((p) => (
-                                      <option key={p.id} value={p.id}>{p.name}</option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="1000"
-                                    value={quotaDraft}
-                                    onChange={(e) => setQuotaDraft(e.target.value)}
-                                    placeholder="def"
-                                    className="w-12 h-7 px-1.5 bg-bg border border-border rounded text-[11px] text-text-primary outline-none"
-                                  />
-                                </div>
-                                <div className="flex gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleSaveQuotaAndPlan(row)}
-                                    className="h-6 px-2 rounded bg-primary text-white text-[10px] font-semibold"
-                                  >
-                                    Save
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingQuotaId(null)}
-                                    className="h-6 px-2 rounded bg-bg border border-border text-text-muted text-[10px]"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
+                          <div className="w-[175px] shrink-0 pr-2">
+                            {canEditQuota ? (
                               <button
                                 type="button"
-                                disabled={isProtected}
-                                onClick={() => {
-                                  setEditingQuotaId(row._id);
-                                  setPlanDraft(row.planId || 'free');
-                                  setQuotaDraft(row.dailyUploadLimitOverride === null ? '' : String(row.dailyUploadLimitOverride));
-                                }}
-                                className="text-left text-xs hover:text-primary disabled:hover:text-text-secondary transition-colors"
+                                onClick={() =>
+                                  setQuotaModal({
+                                    user: row,
+                                    planId: row.planId || 'free',
+                                    useCustomQuota: row.dailyUploadLimitOverride !== null,
+                                    customQuota:
+                                      row.dailyUploadLimitOverride !== null
+                                        ? String(row.dailyUploadLimitOverride)
+                                        : '',
+                                  })
+                                }
+                                title="Edit plan & daily quota"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-bg/60 border border-border hover:border-primary/60 hover:bg-primary/5 transition-colors flex items-center justify-between gap-2 text-left group"
                               >
-                                <span className="capitalize font-medium text-text-primary">{row.planId || 'free'}</span>
-                                <span className="block text-[11px] text-text-muted">
-                                  {row.effectiveDailyLimit === 0 ? 'Unlimited/day' : `${row.effectiveDailyLimit}/day`}
-                                  {row.dailyUploadLimitOverride === null ? ` (def ${globalLimit})` : ' (custom)'}
-                                </span>
+                                <div className="min-w-0">
+                                  <span className="block text-xs font-semibold text-text-primary truncate">
+                                    {displayPlanName}
+                                  </span>
+                                  <span className="block text-[11px] text-text-muted truncate">
+                                    {row.effectiveDailyLimit === 0
+                                      ? 'Unlimited/day'
+                                      : `${row.effectiveDailyLimit}/day`}
+                                    {row.dailyUploadLimitOverride !== null ? (
+                                      <span className="text-primary"> · custom</span>
+                                    ) : (
+                                      <span> · plan</span>
+                                    )}
+                                  </span>
+                                </div>
+                                <Pencil className="w-3.5 h-3.5 text-text-muted group-hover:text-primary shrink-0" />
                               </button>
+                            ) : (
+                              <div className="px-2.5 py-1.5 text-left">
+                                <span className="block text-xs font-semibold text-text-primary truncate">
+                                  {displayPlanName}
+                                </span>
+                                <span className="block text-[11px] text-text-muted truncate">
+                                  {row.effectiveDailyLimit === 0
+                                    ? 'Unlimited/day'
+                                    : `${row.effectiveDailyLimit}/day`}
+                                  {row.dailyUploadLimitOverride !== null ? (
+                                    <span className="text-primary"> · custom</span>
+                                  ) : (
+                                    <span> · plan</span>
+                                  )}
+                                </span>
+                              </div>
                             )}
                           </div>
 
@@ -1300,6 +1518,362 @@ export default function AdminPage() {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* === INBOX (SUPPORT TICKETS & UPGRADE REQUESTS) === */}
+        {activeTab === 'inbox' && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h1 className="font-heading text-xl sm:text-2xl font-bold text-text-primary">
+                  Inbox ({inboxTotal})
+                </h1>
+                <p className="text-xs sm:text-sm text-text-secondary">
+                  {inboxCounts.pendingUpgrades} pending upgrade/quota requests · {inboxCounts.unreadCount} unread messages
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadInbox}
+                disabled={inboxLoading}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-bg-card border border-border text-xs font-medium text-text-primary hover:bg-bg disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${inboxLoading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+
+            <div className="bg-bg-card border border-border rounded-xl overflow-hidden flex flex-col lg:flex-row min-h-[540px]">
+              {/* Left Pane */}
+              <div className="w-full lg:w-[340px] shrink-0 border-b lg:border-b-0 lg:border-r border-border flex flex-col">
+                <div className="p-3 border-b border-border flex flex-col gap-2">
+                  <div className="flex items-center gap-2 h-8 px-2.5 bg-bg rounded-lg border border-border">
+                    <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                    <input
+                      type="text"
+                      value={inboxSearch}
+                      onChange={(e) => setInboxSearch(e.target.value)}
+                      placeholder="Search email or subject..."
+                      className="bg-transparent text-xs text-text-primary outline-none flex-1 min-w-0"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={inboxStatusFilter}
+                      onChange={(e) => { setInboxStatusFilter(e.target.value); setInboxSkip(0); }}
+                      aria-label="Filter tickets by status"
+                      className="h-8 px-2 bg-bg border border-border rounded-lg text-xs text-text-primary outline-none"
+                    >
+                      <option value="all">All Status</option>
+                      <option value="open">Open</option>
+                      <option value="replied">Replied</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                    <select
+                      value={inboxTypeFilter}
+                      onChange={(e) => { setInboxTypeFilter(e.target.value); setInboxSkip(0); }}
+                      aria-label="Filter tickets by type"
+                      className="h-8 px-2 bg-bg border border-border rounded-lg text-xs text-text-primary outline-none"
+                    >
+                      <option value="all">All Types</option>
+                      <option value="upgrade">Upgrade</option>
+                      <option value="quota">Quota</option>
+                      <option value="bug">Bug</option>
+                      <option value="general">General</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto max-h-[340px] lg:max-h-[520px] divide-y divide-border">
+                  {inboxLoading && inboxTickets.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-text-muted">Loading inbox...</div>
+                  ) : inboxTickets.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-text-muted">No matching tickets</div>
+                  ) : (
+                    inboxTickets.map((t) => {
+                      const active = selectedTicketId === t._id;
+                      const typeLabel: Record<SupportTicketType, string> = {
+                        upgrade: 'Upgrade',
+                        quota: 'Quota',
+                        bug: 'Bug',
+                        general: 'General',
+                      };
+                      return (
+                        <button
+                          key={t._id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTicketId(t._id);
+                            setInboxReply('');
+                            setDecisionNote('');
+                            loadInboxThread(t._id);
+                          }}
+                          className={`w-full p-3.5 text-left transition-colors flex flex-col gap-1 ${
+                            active ? 'bg-primary/10' : 'hover:bg-bg/50'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {t.unreadByAdmin && (
+                                <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+                              )}
+                              <span className="text-xs font-semibold text-text-primary truncate">
+                                {t.subject}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-text-muted shrink-0">
+                              {new Date(t.lastMessageAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-text-muted truncate">{t.userEmail}</div>
+                          <div className="text-[11px] text-text-secondary truncate">
+                            {t.lastMessagePreview}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-bg border border-border text-text-secondary">
+                              {typeLabel[t.type]}
+                            </span>
+                            {t.upgradeDecision === 'pending' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/15 text-warning">
+                                Pending {t.type === 'upgrade' ? 'Upgrade' : 'Quota'}
+                              </span>
+                            )}
+                            {t.upgradeDecision === 'approved' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success/15 text-success">
+                                Approved
+                              </span>
+                            )}
+                            {t.status === 'resolved' && t.upgradeDecision !== 'approved' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success/15 text-success">
+                                Resolved
+                              </span>
+                            )}
+                            {t.status === 'rejected' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/15 text-danger">
+                                Rejected
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                {inboxTotal > PAGE_SIZE && (
+                  <div className="p-2.5 border-t border-border flex items-center justify-between text-[11px] text-text-muted">
+                    <span>
+                      {inboxSkip + 1}–{Math.min(inboxSkip + inboxTickets.length, inboxTotal)} / {inboxTotal}
+                    </span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        disabled={inboxSkip === 0}
+                        onClick={() => setInboxSkip((s) => Math.max(0, s - PAGE_SIZE))}
+                        className="h-7 px-2 rounded border border-border bg-bg disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={inboxSkip + PAGE_SIZE >= inboxTotal}
+                        onClick={() => setInboxSkip((s) => s + PAGE_SIZE)}
+                        className="h-7 px-2 rounded border border-border bg-bg disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right Pane — Ticket Detail */}
+              <div className="flex-1 min-w-0 flex flex-col">
+                {!selectedTicket ? (
+                  <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-2 text-text-muted">
+                    <MessageSquare className="w-10 h-10 opacity-40" />
+                    <span className="text-sm font-medium text-text-primary">Select a ticket</span>
+                    <span className="text-xs">View messages, payment proofs, and approve upgrades</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="p-4 border-b border-border flex items-start justify-between gap-3 flex-wrap">
+                      <div className="min-w-0">
+                        <h2 className="font-heading text-base font-bold text-text-primary m-0">
+                          {selectedTicket.subject}
+                        </h2>
+                        <div className="text-xs text-text-secondary mt-0.5 flex items-center gap-2 flex-wrap">
+                          <span>{selectedTicket.userName || selectedTicket.userEmail}</span>
+                          <span className="text-text-muted">({selectedTicket.userEmail})</span>
+                          {selectedTicketUser && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/15 text-primary">
+                              Plan: {selectedTicketUser.planName}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <select
+                        value={selectedTicket.status}
+                        disabled={busy}
+                        onChange={(e) => handleInboxStatus(e.target.value as SupportTicketStatus)}
+                        aria-label="Ticket status"
+                        className="h-8 px-2.5 bg-bg border border-border rounded-lg text-xs font-medium text-text-primary outline-none"
+                      >
+                        <option value="open">Open</option>
+                        <option value="replied">Replied</option>
+                        <option value="resolved">Resolved</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    </div>
+
+                    {/* Pending Upgrade / Quota Decision Box */}
+                    {selectedTicket.upgradeDecision === 'pending' && (
+                      <div className="p-4 bg-warning/10 border-b border-warning/30 flex flex-col gap-3">
+                        <div className="flex items-start justify-between gap-3 flex-wrap">
+                          <div className="text-xs">
+                            <div className="font-bold text-text-primary">
+                              Pending {selectedTicket.type === 'upgrade' ? 'Plan Upgrade' : 'Quota Increase'} Request
+                            </div>
+                            <div className="text-text-secondary mt-0.5">
+                              {selectedTicket.type === 'upgrade'
+                                ? `${selectedTicketUser?.planName || selectedTicketUser?.planId || 'Current'} → ${selectedTicket.requestedPlanName}`
+                                : selectedTicket.requestedDailyLimit !== null
+                                  ? `Requested daily limit: ${
+                                      selectedTicket.requestedDailyLimit === 0
+                                        ? 'Unlimited'
+                                        : `${selectedTicket.requestedDailyLimit}/day`
+                                    }`
+                                  : 'Custom daily quota increase requested'}
+                            </div>
+                          </div>
+
+                          {selectedTicket.paymentProofUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImg(selectedTicket.paymentProofUrl)}
+                              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-bg-card border border-border text-xs font-medium text-primary hover:border-primary"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" />
+                              View Payment Proof
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          <input
+                            type="text"
+                            maxLength={500}
+                            value={decisionNote}
+                            onChange={(e) => setDecisionNote(e.target.value)}
+                            placeholder="Optional note to user (e.g. Payment verified)"
+                            className="flex-1 h-9 px-3 bg-bg-card border border-border rounded-lg text-xs text-text-primary outline-none focus:border-primary"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleInboxDecision('approved')}
+                              className="h-9 px-3.5 rounded-lg bg-success text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                            >
+                              Approve & Apply
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleInboxDecision('rejected')}
+                              className="h-9 px-3.5 rounded-lg bg-danger text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Messages */}
+                    <div className="flex-1 overflow-y-auto max-h-[380px] p-4 flex flex-col gap-3">
+                      {selectedTicket.messages.map((msg) => {
+                        const isStaff = msg.senderRole !== 'user';
+                        return (
+                          <div
+                            key={msg._id}
+                            className={`flex flex-col max-w-[85%] ${
+                              isStaff ? 'self-end items-end' : 'self-start items-start'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 mb-1 px-1 text-[10px] text-text-muted">
+                              <span className="font-semibold">
+                                {isStaff
+                                  ? msg.senderRole === 'superadmin'
+                                    ? 'Superadmin'
+                                    : 'Admin'
+                                  : msg.senderEmail}
+                              </span>
+                              <span>
+                                {new Date(msg.createdAt).toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                            <div
+                              className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                                isStaff
+                                  ? 'bg-primary text-white rounded-br-sm'
+                                  : 'bg-bg border border-border text-text-primary rounded-bl-sm'
+                              }`}
+                            >
+                              {msg.body}
+                              {msg.attachmentUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewImg(msg.attachmentUrl)}
+                                  className="block mt-2 rounded-lg overflow-hidden border border-white/20 max-w-[200px]"
+                                >
+                                  <img
+                                    src={msg.attachmentUrl}
+                                    alt="Attachment"
+                                    className="max-h-[160px] w-auto object-cover"
+                                  />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Reply Box */}
+                    <form
+                      onSubmit={handleInboxReply}
+                      className="p-3 border-t border-border bg-bg/40 flex items-end gap-2"
+                    >
+                      <textarea
+                        rows={1}
+                        maxLength={2000}
+                        value={inboxReply}
+                        onChange={(e) => setInboxReply(e.target.value)}
+                        placeholder="Reply to user..."
+                        className="flex-1 min-h-9 max-h-28 py-2 px-3 rounded-lg border border-border bg-bg-card text-xs text-text-primary outline-none focus:border-primary resize-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || !inboxReply.trim()}
+                        className="h-9 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-primary-dark disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Reply
+                      </button>
+                    </form>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1864,6 +2438,251 @@ export default function AdminPage() {
           </div>
         )}
       </main>
+
+      {/* Edit Plan & Quota Modal */}
+      {quotaModal && (() => {
+        const availablePlans: PlanOption[] = planOptions.length
+          ? planOptions
+          : [{ id: 'free', name: 'Free', dailyUploadLimit: globalLimit, maxFolders: 10, monthlyPriceMMK: 0, active: true }];
+        const selectedPlan = availablePlans.find((p) => p.id === quotaModal.planId);
+        const parsedCustom = Number(quotaModal.customQuota.trim());
+        const hasValidCustom =
+          quotaModal.useCustomQuota &&
+          quotaModal.customQuota.trim() !== '' &&
+          Number.isInteger(parsedCustom) &&
+          parsedCustom >= 0 &&
+          parsedCustom <= 1000;
+        const effectiveLimit = quotaModal.useCustomQuota
+          ? hasValidCustom
+            ? parsedCustom
+            : null
+          : selectedPlan?.dailyUploadLimit ?? globalLimit;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setQuotaModal(null)}
+          >
+            <form
+              onSubmit={handleSaveQuotaAndPlan}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-bg-card border border-border rounded-2xl shadow-2xl w-full max-w-[460px] max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-heading text-lg font-bold text-text-primary">
+                    Edit Plan & Quota
+                  </h3>
+                  <p className="text-xs text-text-secondary truncate mt-0.5">
+                    {quotaModal.user.displayName || quotaModal.user.email.split('@')[0]} · {quotaModal.user.email}
+                  </p>
+                  <p className="text-[11px] text-text-muted mt-0.5">
+                    {quotaModal.user.todayUploadCount} uploads today · {quotaModal.user.folderCount} folders
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuotaModal(null)}
+                  aria-label="Close modal"
+                  className="w-8 h-8 rounded-lg bg-bg border border-border flex items-center justify-center text-text-muted hover:text-text-primary shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Subscription Plan */}
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-semibold text-text-primary">Subscription Plan</span>
+                <div className="flex flex-col gap-2">
+                  {availablePlans.map((p) => {
+                    const selected = quotaModal.planId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setQuotaModal({ ...quotaModal, planId: p.id })}
+                        className={`w-full p-3 rounded-xl border text-left transition-colors flex items-center justify-between gap-3 ${
+                          selected
+                            ? 'border-primary bg-primary/10'
+                            : 'border-border bg-bg hover:border-primary/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                              selected ? 'border-primary bg-primary' : 'border-text-muted'
+                            }`}
+                          >
+                            {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-semibold text-text-primary">{p.name}</span>
+                              {p.active === false && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-warning/15 text-warning font-medium">
+                                  Inactive
+                                </span>
+                              )}
+                            </div>
+                            <span className="block text-[11px] text-text-muted">
+                              {p.dailyUploadLimit === 0 ? 'Unlimited' : p.dailyUploadLimit}/day ·{' '}
+                              {!p.maxFolders ? 'Unlimited' : p.maxFolders} folders
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-xs font-mono font-semibold text-text-primary shrink-0">
+                          {p.monthlyPriceMMK
+                            ? `${formatCurrency(p.monthlyPriceMMK, 'MMK')}/mo`
+                            : 'Free'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Daily Upload Limit */}
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-semibold text-text-primary">Daily Upload Limit</span>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-bg border border-border">
+                  <button
+                    type="button"
+                    onClick={() => setQuotaModal({ ...quotaModal, useCustomQuota: false })}
+                    className={`h-8 rounded-md text-xs font-medium transition-colors ${
+                      !quotaModal.useCustomQuota
+                        ? 'bg-primary text-white'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    Plan Default
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuotaModal({
+                        ...quotaModal,
+                        useCustomQuota: true,
+                        customQuota:
+                          quotaModal.customQuota !== ''
+                            ? quotaModal.customQuota
+                            : String(selectedPlan?.dailyUploadLimit ?? globalLimit),
+                      })
+                    }
+                    className={`h-8 rounded-md text-xs font-medium transition-colors ${
+                      quotaModal.useCustomQuota
+                        ? 'bg-primary text-white'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    Custom Override
+                  </button>
+                </div>
+
+                {quotaModal.useCustomQuota && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <input
+                      type="number"
+                      min="0"
+                      max="1000"
+                      value={quotaModal.customQuota}
+                      onChange={(e) => setQuotaModal({ ...quotaModal, customQuota: e.target.value })}
+                      placeholder="0 = unlimited, 1–1000"
+                      autoFocus
+                      className="h-10 px-3 bg-bg border border-border rounded-lg text-sm font-mono text-text-primary outline-none focus:border-primary"
+                    />
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[
+                        { label: 'Unlimited (0)', value: '0' },
+                        { label: '10', value: '10' },
+                        { label: '50', value: '50' },
+                        { label: '100', value: '100' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => setQuotaModal({ ...quotaModal, customQuota: preset.value })}
+                          className={`h-7 px-2.5 rounded-md text-[11px] font-medium border transition-colors ${
+                            quotaModal.customQuota === preset.value
+                              ? 'border-primary bg-primary/15 text-primary'
+                              : 'border-border bg-bg text-text-secondary hover:text-text-primary'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Effective Summary Box */}
+              <div className="p-3 rounded-xl bg-bg border border-border flex flex-col gap-1">
+                <div className="text-xs text-text-primary">
+                  <span className="text-text-secondary">Effective quota: </span>
+                  <span className="font-semibold">
+                    {selectedPlan?.name || quotaModal.planId}
+                  </span>
+                  {' · '}
+                  <span className="font-mono font-semibold text-primary">
+                    {effectiveLimit === null
+                      ? 'Invalid value'
+                      : effectiveLimit === 0
+                        ? 'Unlimited/day'
+                        : `${effectiveLimit} uploads/day`}
+                  </span>
+                  <span className="text-text-muted">
+                    {' '}({quotaModal.useCustomQuota ? 'custom override' : 'plan default'})
+                  </span>
+                </div>
+                {quotaModal.user.role !== 'user' && (
+                  <p className="text-[11px] text-text-muted">
+                    Staff accounts (Admin / Superadmin) bypass daily upload limits.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQuotaModal(null)}
+                  className="h-9 px-4 rounded-lg border border-border bg-bg text-xs text-text-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-9 px-4 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-dark disabled:opacity-50"
+                >
+                  Save Plan & Quota
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
+
+      {/* Full-size Image Preview Modal */}
+      {previewImg && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setPreviewImg(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewImg(null)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={previewImg}
+            alt="Full preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[90vh] rounded-xl object-contain"
+          />
+        </div>
+      )}
 
       {/* Ban / Suspend Reason Modal */}
       {moderationModal && (

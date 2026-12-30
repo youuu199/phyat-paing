@@ -3,6 +3,7 @@ import User from '../models/User.js';
 import Bill from '../models/Bill.js';
 import Folder from '../models/Folder.js';
 import ApiToken from '../models/ApiToken.js';
+import SupportTicket from '../models/SupportTicket.js';
 import { getOrCreateSystemConfig } from '../models/SystemConfig.js';
 import { deleteFromCloudinary } from '../utils/cloudinaryStorage.js';
 import {
@@ -134,6 +135,9 @@ export const getAdminOverview = async (req, res, next) => {
       dailyAgg,
       sysConfig,
       allRoleUsers,
+      openTickets,
+      pendingUpgrades,
+      unreadByAdmin,
     ] = await Promise.all([
       User.countDocuments({}),
       User.countDocuments({ createdAt: { $gte: start7d } }),
@@ -160,6 +164,9 @@ export const getAdminOverview = async (req, res, next) => {
       ]),
       getOrCreateSystemConfig(),
       User.find({}).select('email role').lean(),
+      SupportTicket.countDocuments({ status: 'open' }),
+      SupportTicket.countDocuments({ upgradeDecision: 'pending' }),
+      SupportTicket.countDocuments({ unreadByAdmin: true }),
     ]);
 
     let adminsCount = 0;
@@ -200,6 +207,11 @@ export const getAdminOverview = async (req, res, next) => {
       },
       folders: { total: totalFolders },
       apiTokens: { active: activeTokens },
+      support: {
+        open: openTickets,
+        pendingUpgrades,
+        unreadByAdmin,
+      },
       dailyUploads,
       system: {
         environment: process.env.NODE_ENV || 'development',
@@ -341,6 +353,7 @@ export const listUsers = async (req, res, next) => {
           banReason: u.banReason || '',
           bannedAt: u.bannedAt || null,
           planId,
+          planName: plan?.name || planId,
           dailyUploadLimitOverride:
             u.dailyUploadLimitOverride !== undefined ? u.dailyUploadLimitOverride : null,
           effectiveDailyLimit,
@@ -357,6 +370,9 @@ export const listUsers = async (req, res, next) => {
         id: p.id,
         name: p.name,
         dailyUploadLimit: p.dailyUploadLimit,
+        maxFolders: p.maxFolders,
+        monthlyPriceMMK: p.monthlyPriceMMK,
+        active: p.active !== false,
       })),
     });
   } catch (err) {
@@ -579,8 +595,9 @@ export const setUserQuota = async (req, res, next) => {
     const existingTarget = await User.findById(id).select('email role').lean();
     if (!existingTarget) return res.status(404).json({ error: 'User not found' });
 
-    if (resolveUserRole(existingTarget) === 'admin' && req.admin?.role !== 'superadmin') {
-      return res.status(403).json({ error: 'Only superadmin can manage admin accounts' });
+    const targetRole = resolveUserRole(existingTarget);
+    if ((targetRole === 'admin' || targetRole === 'superadmin') && req.admin?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Only superadmin can manage staff accounts' });
     }
 
     const target = await User.findByIdAndUpdate(
@@ -602,6 +619,7 @@ export const setUserQuota = async (req, res, next) => {
       _id: target._id.toString(),
       email: target.email,
       planId: target.planId || 'free',
+      planName: plan?.name || target.planId || 'free',
       dailyUploadLimitOverride: target.dailyUploadLimitOverride,
       effectiveDailyLimit,
     });
@@ -626,9 +644,16 @@ export const deleteUserAccount = async (req, res, next) => {
     const denied = checkModerationPermission(req, target, 'delete');
     if (denied) return res.status(denied.status).json({ error: denied.error });
 
-    const userBills = await Bill.find({ userId: id }).select('cloudinaryPublicId').lean();
+    const [userBills, userTickets] = await Promise.all([
+      Bill.find({ userId: id }).select('cloudinaryPublicId').lean(),
+      SupportTicket.find({ userId: id })
+        .select('paymentProofPublicId messages.attachmentPublicId')
+        .lean(),
+    ]);
     const publicIds = [
       ...userBills.map((b) => b.cloudinaryPublicId).filter(Boolean),
+      ...userTickets.map((t) => t.paymentProofPublicId).filter(Boolean),
+      ...userTickets.flatMap((t) => (t.messages || []).map((m) => m.attachmentPublicId).filter(Boolean)),
       ...(target.avatarPublicId ? [target.avatarPublicId] : []),
     ];
 
@@ -640,9 +665,10 @@ export const deleteUserAccount = async (req, res, next) => {
       }
     }
 
-    const [deletedBillsResult, deletedFoldersResult] = await Promise.all([
+    const [deletedBillsResult, deletedFoldersResult, deletedTicketsResult] = await Promise.all([
       Bill.deleteMany({ userId: id }),
       Folder.deleteMany({ userId: id }),
+      SupportTicket.deleteMany({ userId: id }),
       User.deleteOne({ _id: id }),
     ]);
 
@@ -650,6 +676,7 @@ export const deleteUserAccount = async (req, res, next) => {
       message: 'User account and associated data deleted',
       deletedBills: deletedBillsResult.deletedCount || 0,
       deletedFolders: deletedFoldersResult.deletedCount || 0,
+      deletedTickets: deletedTicketsResult.deletedCount || 0,
     });
   } catch (err) {
     next(err);

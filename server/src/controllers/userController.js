@@ -1,7 +1,15 @@
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
+import Bill from '../models/Bill.js';
+import Folder from '../models/Folder.js';
+import { getOrCreateSystemConfig } from '../models/SystemConfig.js';
 import { uploadToCloudinary, deleteFromCloudinary } from '../utils/cloudinaryStorage.js';
 import { getCurrentRates } from '../utils/currencyConversion.js';
+import {
+  getDailyUploadLimit,
+  isStaffRole,
+  resolveUserRole,
+} from '../utils/adminConfig.js';
 
 /**
  * GET /api/v1/users/me
@@ -302,6 +310,114 @@ export const getRates = async (req, res, next) => {
   try {
     const rates = await getCurrentRates();
     res.json({ rates, baseCurrency: 'MMK' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /api/v1/users/plan
+ * Read-only endpoint returning the authenticated user's current plan,
+ * live daily upload/folder quota usage, and active public plans.
+ */
+export const getUserPlan = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.userId)
+      .select('email role planId dailyUploadLimitOverride')
+      .lean();
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const startOfDay = new Date();
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const resetAtUtc = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000).toISOString();
+
+    const [sysConfig, todayUploadCount, totalBills, folderCount] = await Promise.all([
+      getOrCreateSystemConfig(),
+      Bill.countDocuments({ userId: req.userId, createdAt: { $gte: startOfDay } }),
+      Bill.countDocuments({ userId: req.userId }),
+      Folder.countDocuments({ userId: req.userId }),
+    ]);
+
+    const role = resolveUserRole(user);
+    const isStaff = isStaffRole(role);
+    const globalLimit = sysConfig.siteSettings?.defaultDailyUploadLimit ?? getDailyUploadLimit();
+    const planId = user.planId || 'free';
+    const allPlans = sysConfig.plans || [];
+    const matchedPlan = allPlans.find((p) => p.id === planId);
+    const currentPlan = matchedPlan || {
+      id: planId,
+      name: planId,
+      tagline: '',
+      monthlyPriceMMK: 0,
+      monthlyPriceUSD: 0,
+      dailyUploadLimit: globalLimit,
+      maxFolders: 0,
+      features: [],
+      highlighted: false,
+      active: true,
+    };
+
+    const hasCustomOverride =
+      user.dailyUploadLimitOverride !== null && user.dailyUploadLimitOverride !== undefined;
+    const effectiveDailyLimit = hasCustomOverride
+      ? user.dailyUploadLimitOverride
+      : matchedPlan?.dailyUploadLimit !== undefined
+        ? matchedPlan.dailyUploadLimit
+        : globalLimit;
+    const quotaSource = hasCustomOverride ? 'custom' : matchedPlan ? 'plan' : 'default';
+    const isUnlimitedUploads = isStaff || effectiveDailyLimit === 0;
+    const remainingUploadsToday = isUnlimitedUploads
+      ? null
+      : Math.max(0, effectiveDailyLimit - todayUploadCount);
+
+    const maxFolders = currentPlan.maxFolders ?? 0;
+    const isUnlimitedFolders = isStaff || maxFolders === 0;
+    const activePlans = allPlans.filter((p) => p.active !== false);
+
+    res.json({
+      role,
+      isStaff,
+      currentPlan: {
+        id: currentPlan.id,
+        name: currentPlan.name,
+        tagline: currentPlan.tagline || '',
+        monthlyPriceMMK: currentPlan.monthlyPriceMMK || 0,
+        monthlyPriceUSD: currentPlan.monthlyPriceUSD || 0,
+        dailyUploadLimit: currentPlan.dailyUploadLimit ?? globalLimit,
+        maxFolders,
+        features: currentPlan.features || [],
+        highlighted: Boolean(currentPlan.highlighted),
+        active: currentPlan.active !== false,
+      },
+      quota: {
+        effectiveDailyLimit,
+        dailyUploadLimitOverride: hasCustomOverride ? user.dailyUploadLimitOverride : null,
+        quotaSource,
+        todayUploadCount,
+        remainingUploadsToday,
+        isUnlimitedUploads,
+        resetAtUtc,
+        folderCount,
+        maxFolders,
+        isUnlimitedFolders,
+        totalBills,
+      },
+      plans: activePlans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        tagline: p.tagline || '',
+        monthlyPriceMMK: p.monthlyPriceMMK || 0,
+        monthlyPriceUSD: p.monthlyPriceUSD || 0,
+        dailyUploadLimit: p.dailyUploadLimit ?? globalLimit,
+        maxFolders: p.maxFolders ?? 0,
+        features: p.features || [],
+        highlighted: Boolean(p.highlighted),
+      })),
+      maintenanceMode: Boolean(sysConfig.siteSettings?.maintenanceMode),
+      maintenanceMessage: sysConfig.siteSettings?.maintenanceMessage || '',
+    });
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Settings, LogOut } from 'lucide-react';
+import { Settings, LogOut, MessageSquare } from 'lucide-react';
 import { NAV_ITEMS, BRAND_NAME } from '../utils/nav';
 import { useAuth } from './AuthContext';
 
@@ -12,17 +12,25 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   const { user, apiFetch, logout } = useAuth();
   const [displayName, setDisplayName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [unreadSupport, setUnreadSupport] = useState(0);
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
     (async () => {
       try {
-        const res = await apiFetch('/api/v1/users/me');
-        if (res.ok) {
-          const data = await res.json();
+        const [meRes, supportRes] = await Promise.all([
+          apiFetch('/api/v1/users/me'),
+          apiFetch('/api/v1/support/tickets'),
+        ]);
+        if (meRes.ok) {
+          const data = await meRes.json();
           setDisplayName(data.displayName || '');
           setAvatarUrl(data.avatarUrl || '');
+        }
+        if (supportRes.ok) {
+          const sData = await supportRes.json();
+          setUnreadSupport(Number(sData.unreadCount) || 0);
         }
       } catch {
         // fallback to email
@@ -81,6 +89,39 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
         ))}
 
         <div className={`my-4 h-px bg-slate-700 ${collapsed ? 'w-8' : ''}`} />
+
+        <div className="relative">
+          <NavLink
+            to="/support"
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-lg text-sm transition-colors ${
+                collapsed ? 'justify-center px-0 py-2.5 w-full' : 'px-3 py-2.5'
+              } ${
+                isActive
+                  ? 'bg-primary-dark text-white font-semibold'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-300'
+              }`
+            }
+            onMouseEnter={() => collapsed && setHoveredItem('support')}
+            onMouseLeave={() => setHoveredItem(null)}
+          >
+            <MessageSquare className="w-5 h-5 shrink-0" />
+            {!collapsed && <span className="flex-1">Support</span>}
+            {!collapsed && unreadSupport > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white">
+                {unreadSupport}
+              </span>
+            )}
+            {collapsed && unreadSupport > 0 && (
+              <span className="w-2 h-2 rounded-full bg-primary absolute top-2 right-2" />
+            )}
+          </NavLink>
+          {collapsed && hoveredItem === 'support' && (
+            <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1 bg-slate-800 text-white text-xs rounded-md whitespace-nowrap z-50 shadow-lg pointer-events-none">
+              Support{unreadSupport > 0 ? ` (${unreadSupport})` : ''}
+            </div>
+          )}
+        </div>
 
         <div className="relative">
           <NavLink

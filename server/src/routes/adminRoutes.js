@@ -26,6 +26,13 @@ import {
   getSiteSettings,
   updateSiteSettings,
 } from '../controllers/adminController.js';
+import {
+  adminListTickets,
+  adminGetTicket,
+  adminReplyTicket,
+  adminUpdateTicketStatus,
+  adminDecideUpgrade,
+} from '../controllers/supportController.js';
 
 const router = Router();
 
@@ -63,6 +70,13 @@ router.patch('/users/:id/ban', setUserBan);
 router.post('/users/:id/unlock', unlockUser);
 router.patch('/users/:id/quota', setUserQuota);
 router.delete('/users/:id', deleteUserAccount);
+
+// Support tickets & upgrade requests inbox
+router.get('/tickets', adminListTickets);
+router.get('/tickets/:id', adminGetTicket);
+router.post('/tickets/:id/reply', adminReplyTicket);
+router.patch('/tickets/:id/status', adminUpdateTicketStatus);
+router.post('/tickets/:id/decision', adminDecideUpgrade);
 
 // Read-only for admin; mutable strictly for superadmin
 router.get('/pricing', getPricingPlans);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   CloudUpload,
   FileImage,
@@ -8,19 +8,23 @@ import {
   Upload,
   X,
   ChevronDown,
+  Gauge,
+  AlertTriangle,
+  ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
 import { useUpload } from '../components/UploadContext';
-import { type Folder, FOLDER_COLORS } from '../types';
+import { type Folder, type UserPlanResponse, FOLDER_COLORS } from '../types';
 import { buildFolderPathOptions } from '../utils/folders';
 
 export default function UploadPage() {
   const { apiFetch } = useAuth();
   const { toast } = useToast();
-  const { upload, jobs, removeJob } = useUpload();
+  const { upload, jobs, removeJob, lastUploadTime } = useUpload();
   const [searchParams] = useSearchParams();
   const [dragging, setDragging] = useState(false);
+  const [planData, setPlanData] = useState<UserPlanResponse | null>(null);
 
   // Folder picker state
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -44,9 +48,25 @@ export default function UploadPage() {
     }
   }, [apiFetch]);
 
+  const fetchPlan = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/v1/users/plan');
+      if (res.ok) {
+        const data: UserPlanResponse = await res.json();
+        setPlanData(data);
+      }
+    } catch {
+      // ignore — quota strip is informational
+    }
+  }, [apiFetch]);
+
   useEffect(() => {
     fetchFolders();
   }, [fetchFolders]);
+
+  useEffect(() => {
+    fetchPlan();
+  }, [fetchPlan, lastUploadTime]);
 
   const folderOptions = useMemo(() => buildFolderPathOptions(folders), [folders]);
 
@@ -74,6 +94,7 @@ export default function UploadPage() {
       setNewFolderName('');
       setShowNewFolder(false);
       toast(`Folder "${data.name}" created`, 'success');
+      fetchPlan();
     } catch {
       toast('Failed to create folder', 'error');
     } finally {
@@ -121,6 +142,57 @@ export default function UploadPage() {
           Upload a bill image and AI will extract the details — uploads continue in the background
         </span>
       </div>
+
+      {/* Live Plan & Quota Strip */}
+      {planData && (() => {
+        const q = planData.quota;
+        const pct = q.isUnlimitedUploads || q.effectiveDailyLimit <= 0
+          ? 0
+          : Math.min(100, Math.round((q.todayUploadCount / q.effectiveDailyLimit) * 100));
+        const limitReached = !q.isUnlimitedUploads && q.remainingUploadsToday === 0;
+        const barColor = limitReached ? 'bg-danger' : pct >= 75 ? 'bg-warning' : 'bg-primary';
+        return (
+          <div className="flex flex-col gap-2">
+            {planData.maintenanceMode && !planData.isStaff && (
+              <div className="flex items-start gap-2 px-4 py-2.5 rounded-xl bg-warning/10 border border-warning/30 text-xs text-text-primary">
+                <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+                <span>{planData.maintenanceMessage || 'Maintenance mode is active. Bill uploads are temporarily paused.'}</span>
+              </div>
+            )}
+            <div className="bg-bg-card rounded-xl border border-border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <Gauge className={`w-4 h-4 shrink-0 ${limitReached ? 'text-danger' : 'text-primary'}`} />
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-primary/15 text-primary shrink-0">
+                  {planData.currentPlan.name}
+                </span>
+                <span className="text-xs text-text-secondary truncate">
+                  {q.isUnlimitedUploads
+                    ? `${q.todayUploadCount} today · Unlimited`
+                    : `${q.todayUploadCount} / ${q.effectiveDailyLimit} uploads today`}
+                </span>
+                {!q.isUnlimitedUploads && (
+                  <div className="hidden sm:block flex-1 max-w-[160px] h-1.5 rounded-full bg-border overflow-hidden">
+                    <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+                  </div>
+                )}
+              </div>
+              <Link
+                to="/settings?tab=plan"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-dark shrink-0"
+              >
+                Plan & Quota
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            {limitReached && (
+              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-danger/10 border border-danger/30 text-xs text-danger">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Daily upload limit reached — resets at 00:00 UTC</span>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Save to Folder Picker */}
       <div className="bg-bg-card rounded-xl border border-border p-4 flex flex-col gap-3">

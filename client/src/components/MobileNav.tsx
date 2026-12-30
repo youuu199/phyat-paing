@@ -12,6 +12,7 @@ const TABS = [
 
 const MORE_OPTIONS = [
   { label: 'Analytics', path: '/analytics' },
+  { label: 'Support', path: '/support' },
   { label: 'Settings', path: '/settings' },
   { label: 'Profile', path: '/profile' },
 ];

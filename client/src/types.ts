@@ -88,6 +88,85 @@ export interface User {
   isAdmin?: boolean;
 }
 
+export interface UserPlanInfo {
+  id: string;
+  name: string;
+  tagline: string;
+  monthlyPriceMMK: number;
+  monthlyPriceUSD: number;
+  dailyUploadLimit: number;
+  maxFolders: number;
+  features: string[];
+  highlighted: boolean;
+  active?: boolean;
+}
+
+export interface UserQuotaUsage {
+  effectiveDailyLimit: number;
+  dailyUploadLimitOverride: number | null;
+  quotaSource: 'custom' | 'plan' | 'default';
+  todayUploadCount: number;
+  remainingUploadsToday: number | null;
+  isUnlimitedUploads: boolean;
+  resetAtUtc: string;
+  folderCount: number;
+  maxFolders: number;
+  isUnlimitedFolders: boolean;
+  totalBills: number;
+}
+
+export interface UserPlanResponse {
+  role: UserRole;
+  isStaff: boolean;
+  currentPlan: UserPlanInfo;
+  quota: UserQuotaUsage;
+  plans: UserPlanInfo[];
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+}
+
+export type SupportTicketType = 'upgrade' | 'quota' | 'bug' | 'general';
+export type SupportTicketStatus = 'open' | 'replied' | 'resolved' | 'rejected';
+export type UpgradeDecision = 'none' | 'pending' | 'approved' | 'rejected';
+
+export interface SupportMessage {
+  _id: string;
+  senderRole: UserRole;
+  senderEmail: string;
+  body: string;
+  attachmentUrl: string;
+  createdAt: string;
+}
+
+export interface SupportTicketSummary {
+  _id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  type: SupportTicketType;
+  subject: string;
+  status: SupportTicketStatus;
+  requestedPlanId: string;
+  requestedPlanName: string;
+  requestedDailyLimit: number | null;
+  paymentProofUrl: string;
+  upgradeDecision: UpgradeDecision;
+  reviewedByEmail: string;
+  reviewedAt: string | null;
+  unreadByAdmin: boolean;
+  unreadByUser: boolean;
+  messageCount: number;
+  lastMessagePreview: string;
+  lastMessageSenderRole: UserRole;
+  lastMessageAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportTicketDetail extends SupportTicketSummary {
+  messages: SupportMessage[];
+}
+
 export type Page = 'dashboard' | 'analytics' | 'profile' | 'settings';
 
 export type Category = 'Electricity' | 'Water' | 'Internet' | 'Phone' | 'Shopping' | 'Other';

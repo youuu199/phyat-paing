@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { User, Camera, Lock, Save, Trash2, CheckCircle, XCircle, Calendar, FileText, DollarSign } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { User, Camera, Lock, Save, Trash2, CheckCircle, XCircle, Calendar, FileText, DollarSign, CreditCard } from 'lucide-react';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
 import { useCurrency } from '../hooks/useCurrency';
+import type { UserPlanResponse } from '../types';
 
 interface ProfileData {
   email: string;
@@ -48,12 +50,26 @@ export default function ProfilePage() {
 
   // Stats
   const [stats, setStats] = useState<AccountStats | null>(null);
+  const [planData, setPlanData] = useState<UserPlanResponse | null>(null);
 
   // Load profile
   useEffect(() => {
     loadProfile();
     loadStats();
+    loadPlan();
   }, [apiFetch]);
+
+  async function loadPlan() {
+    try {
+      const res = await apiFetch('/api/v1/users/plan');
+      if (res.ok) {
+        const data: UserPlanResponse = await res.json();
+        setPlanData(data);
+      }
+    } catch (err) {
+      console.error('Failed to load plan:', err);
+    }
+  }
 
   async function loadProfile() {
     try {
@@ -319,6 +335,28 @@ export default function ProfilePage() {
             <div className="info-field">
               <Calendar size={16} />
               <span>{profile?.createdAt ? formatDate(profile.createdAt) : '...'}</span>
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Plan & Quota</label>
+            <div className="info-field justify-between gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <CreditCard size={16} className="shrink-0" />
+                <span className="truncate">
+                  {planData
+                    ? planData.quota.isUnlimitedUploads
+                      ? `${planData.currentPlan.name} · Unlimited/day`
+                      : `${planData.currentPlan.name} · ${planData.quota.todayUploadCount}/${planData.quota.effectiveDailyLimit} uploads today`
+                    : '...'}
+                </span>
+              </span>
+              <Link
+                to="/settings?tab=plan"
+                className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+              >
+                View details →
+              </Link>
             </div>
           </div>
         </div>

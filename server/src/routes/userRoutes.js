@@ -10,6 +10,7 @@ import {
   updateSettings,
   getStats,
   getRates,
+  getUserPlan,
 } from '../controllers/userController.js';
 
 const router = Router();
@@ -51,5 +52,8 @@ router.get('/stats', getStats);
 
 // Live exchange rates
 router.get('/rates', getRates);
+
+// Read-only plan & quota usage
+router.get('/plan', getUserPlan);
 
 export default router;

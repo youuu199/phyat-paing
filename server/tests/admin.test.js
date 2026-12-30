@@ -353,6 +353,69 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     assert.equal((await quotaRes.json()).code, 'DAILY_QUOTA_EXCEEDED');
   });
 
+  it('exposes read-only user plan & live quota via GET /api/v1/users/plan and blocks self-mutation', async () => {
+    const unauthRes = await api('/api/v1/users/plan');
+    assert.equal(unauthRes.status, 401);
+
+    const planRes = await api('/api/v1/users/plan', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(planRes.status, 200);
+    const planBody = await planRes.json();
+    assert.equal(planBody.currentPlan.id, 'free');
+    assert.equal(planBody.quota.todayUploadCount, 1);
+    assert.equal(planBody.quota.effectiveDailyLimit, 1);
+    assert.equal(planBody.quota.remainingUploadsToday, 0);
+    assert.equal(planBody.quota.quotaSource, 'custom');
+    assert.equal('providerKeys' in planBody, false);
+    assert.equal(planBody.plans.length, 1);
+
+    // Self-mutation attempt via PATCH /api/v1/users/settings is ignored
+    const tamperRes = await api('/api/v1/users/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ planId: 'hidden', dailyUploadLimitOverride: 0 }),
+    });
+    assert.equal(tamperRes.status, 200);
+
+    const afterTamper = await (
+      await api('/api/v1/users/plan', { headers: { Authorization: `Bearer ${userToken}` } })
+    ).json();
+    assert.equal(afterTamper.currentPlan.id, 'free');
+    assert.equal(afterTamper.quota.effectiveDailyLimit, 1);
+    assert.equal(afterTamper.quota.quotaSource, 'custom');
+
+    // Admin updates plan & custom quota -> user immediately sees updated values
+    const adminUpdate = await api(`/api/v1/admin/users/${userId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: 5 }),
+    });
+    assert.equal(adminUpdate.status, 200);
+
+    const afterCustom = await (
+      await api('/api/v1/users/plan', { headers: { Authorization: `Bearer ${userToken}` } })
+    ).json();
+    assert.equal(afterCustom.quota.quotaSource, 'custom');
+    assert.equal(afterCustom.quota.effectiveDailyLimit, 5);
+    assert.equal(afterCustom.quota.remainingUploadsToday, 4);
+
+    // Resetting override to null reflects plan default ('plan')
+    const resetRes = await api(`/api/v1/admin/users/${userId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: null }),
+    });
+    assert.equal(resetRes.status, 200);
+
+    const afterReset = await (
+      await api('/api/v1/users/plan', { headers: { Authorization: `Bearer ${userToken}` } })
+    ).json();
+    assert.equal(afterReset.quota.quotaSource, 'plan');
+    assert.equal(afterReset.quota.effectiveDailyLimit, 10);
+    assert.equal(afterReset.quota.remainingUploadsToday, 9);
+  });
+
   it('enforces 3-tier RBAC (superadmin > admin > user) including promotion & immediate demotion revocation', async () => {
     // Register a fresh user to promote -> admin -> demote -> user
     const regRes = await api('/api/v1/auth/register', {
@@ -441,6 +504,61 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
       headers: { Authorization: `Bearer ${staffAdminToken}` },
     });
     assert.equal(delOtherAdmin.status, 403);
+
+    // Admin CAN update a regular user's plan & quota
+    const adminSetCustom = await api(`/api/v1/admin/users/${userId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+      body: JSON.stringify({ planId: 'hidden', dailyUploadLimit: 50 }),
+    });
+    assert.equal(adminSetCustom.status, 200);
+    assert.equal((await adminSetCustom.json()).effectiveDailyLimit, 50);
+
+    const adminResetCustom = await api(`/api/v1/admin/users/${userId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+      body: JSON.stringify({ planId: 'hidden', dailyUploadLimit: null }),
+    });
+    assert.equal(adminResetCustom.status, 200);
+    assert.equal((await adminResetCustom.json()).effectiveDailyLimit, 0);
+
+    const adminRestoreFree = await api(`/api/v1/admin/users/${userId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: null }),
+    });
+    assert.equal(adminRestoreFree.status, 200);
+    assert.equal((await adminRestoreFree.json()).effectiveDailyLimit, 10);
+
+    // Admin CANNOT update another admin's or superadmin's quota (403)
+    const quotaOtherAdmin = await api(`/api/v1/admin/users/${adminUserId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: 5 }),
+    });
+    assert.equal(quotaOtherAdmin.status, 403);
+
+    const quotaSuperAdmin = await api(`/api/v1/admin/users/${superUserId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: 5 }),
+    });
+    assert.equal(quotaSuperAdmin.status, 403);
+
+    // Superadmin CAN update both superadmin and admin plan & quota (200)
+    const superQuotaSuper = await api(`/api/v1/admin/users/${superUserId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: 25 }),
+    });
+    assert.equal(superQuotaSuper.status, 200);
+
+    const superQuotaAdmin = await api(`/api/v1/admin/users/${adminUserId}/quota`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ planId: 'free', dailyUploadLimit: 30 }),
+    });
+    assert.equal(superQuotaAdmin.status, 200);
 
     // Superadmin demotes staff back to user -> existing admin JWT revoked immediately!
     const demoteRes = await api(`/api/v1/admin/users/${staffId}/role`, {

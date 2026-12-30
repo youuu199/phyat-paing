@@ -10,6 +10,7 @@ import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import folderRoutes from './routes/folderRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import supportRoutes from './routes/supportRoutes.js';
 import { getPublicConfig } from './controllers/adminController.js';
 
 const app = express();
@@ -66,6 +67,7 @@ app.use('/api/v1/upload', uploadRoutes);
 app.use('/api/v1/bills', billRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/folders', folderRoutes);
+app.use('/api/v1/support', supportRoutes);
 app.use('/api/v1/admin', adminRoutes);
 
 // Legacy routes (backward compatibility — redirects to v1)
@@ -75,6 +77,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/bills', billRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/folders', folderRoutes);
+app.use('/api/support', supportRoutes);
 app.use('/api/admin', adminRoutes);
 
 // --------------- Error handler ---------------
