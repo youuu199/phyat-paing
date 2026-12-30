@@ -122,6 +122,23 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     assert.equal((await userAdminRes.json()).admin.source, 'user');
 
     // Regular user login JWT CANNOT access /api/v1/admin/*
+    // Admin & superadmin accounts CANNOT sign in to the user site (/api/v1/auth/login)
+    const staffUserLogin = await api('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'adminuser@example.com', password: 'Password123' }),
+    });
+    assert.equal(staffUserLogin.status, 403);
+    assert.equal((await staffUserLogin.json()).code, 'ADMIN_USER_SITE_FORBIDDEN');
+
+    const superUserLogin = await api('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'superpeer@example.com', password: 'Password123' }),
+    });
+    assert.equal(superUserLogin.status, 403);
+    assert.equal((await superUserLogin.json()).code, 'ADMIN_USER_SITE_FORBIDDEN');
+
     const endpoints = [
       ['GET', '/api/v1/admin/auth/me'],
       ['GET', '/api/v1/admin/overview'],
@@ -424,7 +441,14 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
       body: JSON.stringify({ email: 'staff@example.com', password: 'Password123' }),
     });
     assert.equal(regRes.status, 201);
+    const staffUserToken = (await regRes.json()).token;
     const staffId = (await User.findOne({ email: 'staff@example.com' }))._id.toString();
+
+    // Before promotion, staff user token can access user site
+    assert.equal(
+      (await api('/api/v1/auth/me', { headers: { Authorization: `Bearer ${staffUserToken}` } })).status,
+      200
+    );
 
     // Superadmin cannot assign 'superadmin' via HTTP API
     const badPromote = await api(`/api/v1/admin/users/${staffId}/role`, {
@@ -442,6 +466,13 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     });
     assert.equal(promoteRes.status, 200);
     assert.equal((await promoteRes.json()).role, 'admin');
+
+    // Immediately after promotion, staff's existing user JWT is blocked from the user site
+    const blockedUserSite = await api('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${staffUserToken}` },
+    });
+    assert.equal(blockedUserSite.status, 403);
+    assert.equal((await blockedUserSite.json()).code, 'ADMIN_USER_SITE_FORBIDDEN');
 
     // Promoted admin logs in at /admin/auth/login -> role === 'admin'
     const staffLoginRes = await api('/api/v1/admin/auth/login', {
@@ -570,6 +601,11 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     assert.equal(
       (await api('/api/v1/admin/overview', { headers: { Authorization: `Bearer ${staffAdminToken}` } })).status,
       403
+    );
+    // Demoted user can access the user site again
+    assert.equal(
+      (await api('/api/v1/auth/me', { headers: { Authorization: `Bearer ${staffUserToken}` } })).status,
+      200
     );
 
     // Cleanup temp staff user

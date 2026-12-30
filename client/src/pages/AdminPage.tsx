@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Shield,
   LayoutDashboard,
@@ -8,7 +8,6 @@ import {
   CreditCard,
   Settings,
   LogOut,
-  ExternalLink,
   Receipt,
   Ban,
   PauseCircle,
@@ -1003,13 +1002,6 @@ export default function AdminPage() {
               <RoleBadge role={admin?.role || 'admin'} />
             </div>
           </div>
-          <Link
-            to="/"
-            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-slate-300 hover:bg-white/5 transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            Open User App
-          </Link>
           <button
             type="button"
             onClick={handleSignOut}
@@ -1029,9 +1021,6 @@ export default function AdminPage() {
             <span className="font-heading text-sm font-bold text-white">Admin Portal</span>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/" className="text-xs text-slate-300 px-2 py-1 rounded bg-white/10">
-              App
-            </Link>
             <button
               type="button"
               onClick={handleSignOut}

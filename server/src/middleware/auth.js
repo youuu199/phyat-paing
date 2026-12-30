@@ -68,6 +68,13 @@ async function auth(req, res, next) {
     }
 
     const userRole = resolveUserRole(user);
+    if (isStaffRole(userRole)) {
+      return res.status(403).json({
+        error: 'Admin accounts cannot access the user site. Please use the Admin Portal.',
+        code: 'ADMIN_USER_SITE_FORBIDDEN',
+      });
+    }
+
     req.userId = payload.userId;
     req.userEmail = user.email;
     req.userRole = userRole;

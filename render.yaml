@@ -9,6 +9,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: LOG_LEVEL
+        value: info
       - key: MONGODB_URI
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
@@ -25,5 +27,15 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: SUPERADMIN_EMAIL
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false
+      - key: SUPERADMIN_EMAILS
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: DAILY_UPLOAD_LIMIT
+        value: "20"
       - key: FRONTEND_URL
-        value: https://phyat-paing-gktvzhj8d-vimmms-projects.vercel.app
+        value: https://phyat-paing.vercel.app

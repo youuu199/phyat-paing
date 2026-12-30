@@ -72,7 +72,13 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         ...(options.headers || {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
-      return fetch(path, { ...options, headers });
+      const res = await fetch(path, { ...options, headers });
+      if (res.status === 401) {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+        setToken(null);
+        setAdmin(null);
+      }
+      return res;
     },
     [token]
   );
@@ -87,6 +93,11 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) {
       throw new Error(data.error || 'Admin login failed');
     }
+    // Enforce mutually exclusive sessions — clear any active user session
+    localStorage.removeItem('bill_organizer_token');
+    fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
+    window.dispatchEvent(new Event('user-session-cleared'));
+
     localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
     setToken(data.token);
     setAdmin(data.admin);

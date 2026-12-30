@@ -57,9 +57,10 @@ function ThemeEffect() {
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { token, loading } = useAuth();
+  const { token: userToken, user, loading: userLoading } = useAuth();
+  const { token: adminToken, loading: adminLoading } = useAdminAuth();
 
-  if (loading) {
+  if (userLoading || adminLoading) {
     return (
       <div className="flex items-center justify-center h-screen bg-bg">
         <Loader2 className="w-8 h-8 text-primary animate-spin" />
@@ -67,35 +68,27 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!token) {
+  // Admin accounts cannot view the user site
+  if (adminToken) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  if (!userToken) {
     return <Navigate to="/login" replace />;
   }
 
-  return <>{children}</>;
-}
-
-function AdminProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { token, loading } = useAdminAuth();
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-screen bg-bg">
-        <Loader2 className="w-8 h-8 text-primary animate-spin" />
-      </div>
-    );
-  }
-
-  if (!token) {
+  if (user?.isAdmin) {
     return <Navigate to="/admin/login" replace />;
   }
 
   return <>{children}</>;
 }
 
-function AdminLoginGuard() {
-  const { token, loading } = useAdminAuth();
+function GuestOnlyRoute({ mode }: { mode: 'login' | 'register' }) {
+  const { token: userToken, loading: userLoading } = useAuth();
+  const { token: adminToken, loading: adminLoading } = useAdminAuth();
 
-  if (loading) {
+  if (userLoading || adminLoading) {
     return (
       <div className="flex items-center justify-center h-screen bg-bg">
         <Loader2 className="w-8 h-8 text-primary animate-spin" />
@@ -103,23 +96,78 @@ function AdminLoginGuard() {
     );
   }
 
-  if (token) {
+  // Logged-in admins & users must click Logout before viewing /login or /signup
+  if (adminToken) {
     return <Navigate to="/admin" replace />;
+  }
+
+  if (userToken) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <AuthPage initialMode={mode} />;
+}
+
+function AdminProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { token: adminToken, loading: adminLoading } = useAdminAuth();
+  const { token: userToken, loading: userLoading } = useAuth();
+
+  if (adminLoading || userLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-bg">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  if (adminToken) {
+    return <>{children}</>;
+  }
+
+  if (userToken) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <Navigate to="/admin/login" replace />;
+}
+
+function AdminLoginGuard() {
+  const { token: adminToken, loading: adminLoading } = useAdminAuth();
+  const { token: userToken, loading: userLoading } = useAuth();
+
+  if (adminLoading || userLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-bg">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  // Logged-in admins & users must click Logout before opening /admin/login
+  if (adminToken) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  if (userToken) {
+    return <Navigate to="/" replace />;
   }
 
   return <AdminLoginPage />;
 }
 
 function AppRoutes() {
-  const { token, loading } = useAuth();
+  const { token: userToken, loading: userLoading } = useAuth();
+  const { token: adminToken, loading: adminLoading } = useAdminAuth();
 
-  if (loading) {
+  if (userLoading || adminLoading) {
     return (
       <div className="flex items-center justify-center h-screen bg-bg">
         <Loader2 className="w-8 h-8 text-primary animate-spin" />
       </div>
     );
   }
+
+  const fallbackPath = adminToken ? '/admin' : userToken ? '/' : '/login';
 
   return (
     <Suspense fallback={
@@ -139,11 +187,11 @@ function AppRoutes() {
           }
         />
 
-        {/* Regular User App */}
-        <Route
-          path="/login"
-          element={token ? <Navigate to="/" replace /> : <AuthPage />}
-        />
+        {/* Guest-only Auth Pages (blocked while logged in) */}
+        <Route path="/login" element={<GuestOnlyRoute mode="login" />} />
+        <Route path="/signup" element={<GuestOnlyRoute mode="register" />} />
+
+        {/* Regular User App (blocked for guests and admins) */}
         <Route
           path="/"
           element={
@@ -156,13 +204,13 @@ function AppRoutes() {
           <Route path="bills" element={<BillsPage />} />
           <Route path="upload" element={<UploadPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
-        <Route path="calendar" element={<CalendarPage />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="support" element={<SupportPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="support" element={<SupportPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+        </Route>
+        <Route path="*" element={<Navigate to={fallbackPath} replace />} />
+      </Routes>
     </Suspense>
   );
 }

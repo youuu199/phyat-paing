@@ -6,6 +6,10 @@
     {
       "source": "/api/(.*)",
       "destination": "https://bill-organizer-api.onrender.com/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

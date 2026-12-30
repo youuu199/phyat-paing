@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
-import { useThemeStore } from '../hooks/useTheme';
+import { useThemeStore, getTheme } from '../hooks/useTheme';
+import { getCachedCurrency, setCachedCurrency } from '../hooks/useCurrency';
 import { formatCurrency } from '../utils/currency';
 import type { UserPlanResponse } from '../types';
 
@@ -52,18 +53,16 @@ const VALID_TAB_IDS = new Set(TABS.map((t) => t.id));
 export default function SettingsPage() {
   const { apiFetch } = useAuth();
   const { toast } = useToast();
-  const { setTheme: setGlobalTheme } = useThemeStore();
+  const { theme: globalTheme, setTheme: setGlobalTheme } = useThemeStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const resolveTabFromUrl = (raw: string | null) =>
-    raw && VALID_TAB_IDS.has(raw) ? raw : 'currency';
-
-  const [activeTab, setActiveTab] = useState(() => resolveTabFromUrl(searchParams.get('tab')));
-  const [settings, setSettings] = useState<SettingsData>({
-    currency: 'USD',
-    theme: 'system',
+  const rawTab = searchParams.get('tab');
+  const activeTab = rawTab && VALID_TAB_IDS.has(rawTab) ? rawTab : 'currency';
+  const [settings, setSettings] = useState<SettingsData>(() => ({
+    currency: getCachedCurrency(),
+    theme: globalTheme || 'system',
     budgetAlerts: { enabled: true, monthlyLimit: 0, categoryLimits: {} },
-  });
+  }));
   const [saving, setSaving] = useState(false);
 
   // Plan & Quota (read-only)
@@ -95,13 +94,6 @@ export default function SettingsPage() {
   }, [apiFetch]);
 
   useEffect(() => {
-    const tabParam = searchParams.get('tab');
-    if (tabParam && VALID_TAB_IDS.has(tabParam) && tabParam !== activeTab) {
-      setActiveTab(tabParam);
-    }
-  }, [searchParams, activeTab]);
-
-  useEffect(() => {
     loadSettings();
     loadPlan();
   }, [apiFetch, loadPlan]);
@@ -111,8 +103,10 @@ export default function SettingsPage() {
       const res = await apiFetch('/api/v1/users/me');
       if (res.ok) {
         const data = await res.json();
+        const resolvedCurrency = data.currency || 'MMK';
+        setCachedCurrency(resolvedCurrency);
         setSettings({
-          currency: data.currency || 'USD',
+          currency: resolvedCurrency,
           theme: data.theme || 'system',
           budgetAlerts: {
             enabled: data.budgetAlerts?.enabled ?? true,
@@ -120,8 +114,11 @@ export default function SettingsPage() {
             categoryLimits: data.budgetAlerts?.categoryLimits || {},
           },
         });
-        // Apply theme globally
-        setGlobalTheme(data.theme || 'system');
+        // Apply theme globally only when it actually changed
+        const nextTheme = data.theme || 'system';
+        if (nextTheme !== getTheme()) {
+          setGlobalTheme(nextTheme);
+        }
       }
     } catch (err) {
       console.error('Failed to load settings:', err);
@@ -137,6 +134,7 @@ export default function SettingsPage() {
         body: JSON.stringify(settings),
       });
       if (res.ok) {
+        setCachedCurrency(settings.currency);
         toast('Settings saved', 'success');
       } else {
         const data = await res.json().catch(() => ({}));
@@ -261,7 +259,6 @@ export default function SettingsPage() {
             <button
               key={tab.id}
               onClick={() => {
-                setActiveTab(tab.id);
                 setSearchParams({ tab: tab.id }, { replace: true });
               }}
               className={`settings-tab ${activeTab === tab.id ? 'active' : ''}`}

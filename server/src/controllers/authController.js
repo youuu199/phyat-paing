@@ -160,6 +160,14 @@ export const login = async (req, res, next) => {
       });
     }
 
+    const role = resolveUserRole(user);
+    if (isStaffRole(role)) {
+      return res.status(403).json({
+        error: 'Admin accounts cannot sign in to the user site. Please use /admin/login.',
+        code: 'ADMIN_USER_SITE_FORBIDDEN',
+      });
+    }
+
     // Reset login attempts on successful login
     await user.resetLoginAttempts();
 
@@ -168,7 +176,6 @@ export const login = async (req, res, next) => {
     // Set httpOnly cookie
     setTokenCookie(res, token);
 
-    const role = resolveUserRole(user);
     res.json({
       token, // Also send in body for backward compatibility
       user: {

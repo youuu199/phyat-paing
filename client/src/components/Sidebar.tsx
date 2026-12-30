@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { Settings, LogOut, MessageSquare } from 'lucide-react';
 import { NAV_ITEMS, BRAND_NAME } from '../utils/nav';
 import { useAuth } from './AuthContext';
@@ -10,6 +10,7 @@ interface SidebarProps {
 
 export default function Sidebar({ collapsed = false }: SidebarProps) {
   const { user, apiFetch, logout } = useAuth();
+  const navigate = useNavigate();
   const [displayName, setDisplayName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [unreadSupport, setUnreadSupport] = useState(0);
@@ -186,7 +187,10 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
           </div>
         )}
         <button
-          onClick={logout}
+          onClick={async () => {
+            await logout();
+            navigate('/login', { replace: true });
+          }}
           className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-red-400 transition-colors cursor-pointer shrink-0"
           title="Logout"
           aria-label="Logout"

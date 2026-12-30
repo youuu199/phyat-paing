@@ -149,6 +149,7 @@ h1, h2, h3, h4, h5, h6 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 40px;
   margin-bottom: 0.5rem;
 }
 
@@ -439,11 +440,12 @@ h1, h2, h3, h4, h5, h6 {
   padding: 0.625rem 0.875rem;
   border-radius: var(--radius-md);
   font-size: 0.875rem;
+  font-weight: 500;
   color: var(--color-text-secondary);
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, color 0.15s;
   text-align: left;
 }
 
@@ -460,6 +462,7 @@ h1, h2, h3, h4, h5, h6 {
 
 .settings-content {
   flex: 1;
+  min-width: 0;
 }
 
 .settings-card {

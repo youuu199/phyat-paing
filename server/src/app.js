@@ -15,6 +15,9 @@ import { getPublicConfig } from './controllers/adminController.js';
 
 const app = express();
 
+// Trust first reverse proxy (Render/Vercel) for accurate req.ip and express-rate-limit
+app.set('trust proxy', 1);
+
 // --------------- Request logging ---------------
 app.use(pinoHttp({ logger }));
 

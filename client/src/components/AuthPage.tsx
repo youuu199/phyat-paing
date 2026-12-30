@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle,
   Mail,
@@ -16,17 +17,23 @@ const FEATURES = [
   'Spending analytics and budget tracking',
 ];
 
-export default function AuthPage() {
+export default function AuthPage({ initialMode = 'login' }: { initialMode?: 'login' | 'register' }) {
   const { login, register } = useAuth();
+  const navigate = useNavigate();
   const bp = useBreakpoint();
   const isMobile = bp === 'mobile';
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+  }, [initialMode]);
 
   const resetForm = () => {
     setEmail('');
@@ -35,9 +42,14 @@ export default function AuthPage() {
     setError(null);
   };
 
-  const toggleMode = () => {
-    setMode((m) => (m === 'login' ? 'register' : 'login'));
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
     resetForm();
+    navigate(next === 'login' ? '/login' : '/signup', { replace: true });
+  };
+
+  const toggleMode = () => {
+    switchMode(mode === 'login' ? 'register' : 'login');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,6 +84,7 @@ export default function AuthPage() {
       } else {
         await register(email.trim(), password);
       }
+      navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
@@ -139,7 +152,8 @@ export default function AuthPage() {
           {/* Tabs */}
           <div className="flex bg-bg p-1 rounded-xl border border-border">
             <button
-              onClick={() => { setMode('login'); resetForm(); }}
+              type="button"
+              onClick={() => switchMode('login')}
               className={`flex-1 h-9 rounded-lg text-[13px] font-medium transition-all duration-200 ${
                 mode === 'login'
                   ? 'bg-bg-card text-text-primary font-semibold shadow-sm shadow-black/5'
@@ -149,7 +163,8 @@ export default function AuthPage() {
               Sign In
             </button>
             <button
-              onClick={() => { setMode('register'); resetForm(); }}
+              type="button"
+              onClick={() => switchMode('register')}
               className={`flex-1 h-9 rounded-lg text-[13px] font-medium transition-all duration-200 ${
                 mode === 'register'
                   ? 'bg-bg-card text-text-primary font-semibold shadow-sm shadow-black/5'

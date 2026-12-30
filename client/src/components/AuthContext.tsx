@@ -13,7 +13,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   apiFetch: (path: string, options?: RequestInit) => Promise<Response>;
 }
 
@@ -58,6 +58,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  // Clear in-memory user session if admin login clears it
+  useEffect(() => {
+    const handleClear = () => {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem('phyat_paing_currency');
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('user-session-cleared', handleClear);
+    return () => window.removeEventListener('user-session-cleared', handleClear);
+  }, []);
+
   const apiFetch = useCallback(
     async (path: string, options: RequestInit = {}) => {
       const headers = {
@@ -67,6 +79,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const res = await fetch(path, { ...options, headers });
+
+        // Force logout if session expired, banned/suspended, or promoted to admin
+        if (res.status === 401) {
+          localStorage.removeItem(TOKEN_KEY);
+          setToken(null);
+          setUser(null);
+        } else if (res.status === 403) {
+          const errData = await res.clone().json().catch(() => ({}));
+          if (
+            errData?.code === 'ACCOUNT_BANNED' ||
+            errData?.code === 'ACCOUNT_SUSPENDED' ||
+            errData?.code === 'ADMIN_USER_SITE_FORBIDDEN'
+          ) {
+            localStorage.removeItem(TOKEN_KEY);
+            setToken(null);
+            setUser(null);
+          }
+        }
 
         // Detect backend-down conditions (Render cold start, server crash)
         if (res.status === 502 || res.status === 503 || res.status === 504) {
@@ -131,13 +161,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(data.error || 'Registration failed');
     }
 
+    if (data.user?.isAdmin) {
+      throw new Error('Admin accounts cannot use the user site. Please sign in at /admin/login.');
+    }
+
     localStorage.setItem(TOKEN_KEY, data.token);
     setToken(data.token);
     setUser(data.user);
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network errors on logout
+    }
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem('phyat_paing_currency');
     setToken(null);
     setUser(null);
   }, []);
