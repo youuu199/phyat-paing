@@ -29,6 +29,7 @@ flowchart LR
 
 - **`.env` (ဘယ်တော့မှ Git မတင်ရ):** `.gitignore` တွင် `.env`, `.env.local`, `.env*` ထည့်ထားသည်။
 - **`.env.example` (Git တင်ရမည်):** တကယ့် secret မပါဘဲ လိုအပ်သော variable အမည်များနှင့် placeholder များကိုသာ မှတ်တမ်းတင်ထားသည်။
+- **Admin & Quota env vars:** `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_EMAILS`, နှင့် `DAILY_UPLOAD_LIMIT` တို့ဖြင့် Split Admin Portal (`/admin/login`) နှင့် per-user daily scan limit ကို ထိန်းချုပ်သည်။
 - **`node --watch` gotcha:** `server/src/*.js` ဖိုင် ပြင်လိုက်လျှင် `node --watch` က အလိုအလျောက် restart လုပ်ပေးသော်လည်း **`.env` ဖိုင် ပြင်လိုက်လျှင် auto-restart မလုပ်ပါ**။ `.env` ပြင်ပြီးတိုင်း server ကို manual restart လုပ်ရမည်။
 
 ---
@@ -66,6 +67,25 @@ flowchart LR
 - PowerShell 5.1 တွင် `&&` / `||` မရပါ — `;` နှင့် `$LASTEXITCODE` သုံးရသည်။
 - `curl` သည် `Invoke-WebRequest` alias ဖြစ်သဖြင့် JSON API စမ်းသပ်ရာတွင် `Invoke-RestMethod` သို့မဟုတ် Node `fetch()` သုံးပါ။
 - Complex inline `node -e "..."` string များတွင် PowerShell escaping ပြဿနာ မတက်အောင် `@' ... '@ | node --input-type=module` here-string သုံးပါ။
+
+### 8. Mongoose 9 `this.updateOne` vs `this.constructor.updateOne` (`User.js`)
+- **Symptom:** Wrong password ဖြင့် login ဝင်လိုက်တိုင်း `401` အစား `500` crash တက်သည်။
+- **Root Cause:** Mongoose 9 တွင် document instance method `this.updateOne(update)` သည် first argument ကို filter မဟုတ်ဘဲ update object အဖြစ် ယူသဖြင့် filter+update ၂ ခု ထည့်မိရာ error တက်သည်။
+- **Fix:** `server/src/models/User.js` (`incrementLoginAttempts`) တွင် model static method **`this.constructor.updateOne({ _id: this._id, ... }, { $set: ... })`** သို့ ပြောင်းလဲခဲ့သည်။
+
+### 9. CSS Flex Percentage-Height Bar Collapse (`AnalyticsPage.tsx`)
+- **Symptom:** Analytics page ၏ Monthly Spending chart တွင် amount label များ ပေါ်နေသော်လည်း bar များ လုံးဝ မမြင်ရ (height `0px`)။
+- **Root Cause:** Parent flex column တွင် explicit height/`h-full` မရှိသဖြင့် child bar ၏ `height: 75%` သည် `75% of auto = 0px` ဖြစ်သွားသည်။
+- **Fix:** Column ကို `h-full justify-end` ပေးပြီး bar ကို `w-full flex-1 flex items-end` slot ထဲ ထည့်ပေးလိုက်သည်။
+
+### 10. Chromium 121+ `scrollbar-width` Overriding `::-webkit-scrollbar` (`index.css`)
+- **Symptom:** Chrome/Edge တွင် custom `6px` thin scrollbar CSS ရေးထားသော်လည်း thick native scrollbar ပဲ ပြန်ပေါ်နေသည်။
+- **Root Cause:** Chrome 121+ တွင် `scrollbar-width: thin` ကို unconditional ထားလိုက်ပါက `::-webkit-scrollbar` rule များကို override လုပ်ပစ်သည်။
+- **Fix:** `client/src/index.css` တွင် Firefox fallback ကို **`@supports not selector(::-webkit-scrollbar)`** အထဲသို့ ထည့်ထားသည်။
+
+### 11. Hardcoded Tailwind `bg-*-50` Glare in Dark Mode
+- **Symptom:** Dark mode ဖွင့်ထားချိန် Toast, Dashboard/Analytics icon circles နှင့် budget alert banner များက အဖြူရောင်နီးပါး တောက်နေပြီး white-on-white text ဖတ်မရဖြစ်သည်။
+- **Fix:** Hardcoded `bg-emerald-50`, `bg-indigo-50`, `bg-amber-50`, `bg-red-50` များကို `Toast.tsx`, `DashboardPage.tsx`, `AnalyticsPage.tsx`, `App.tsx`, `ErrorBoundary.tsx` အနှံ့ theme-aware translucent tokens (`bg-primary/15`, `bg-success/15`, `bg-warning/15`, `bg-danger/15`, `bg-bg-card`) ဖြင့် အစားထိုးခဲ့သည်။
 
 ---
 
