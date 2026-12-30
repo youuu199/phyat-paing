@@ -71,6 +71,12 @@ function StatusBadge({ status }: { status: SupportTicketStatus }) {
   );
 }
 
+function notifySupportUnread(unreadCount: number) {
+  window.dispatchEvent(
+    new CustomEvent('support-unread-changed', { detail: { unreadCount } })
+  );
+}
+
 function formatShortDate(dateStr: string): string {
   const d = new Date(dateStr);
   const now = new Date();
@@ -122,6 +128,7 @@ export default function SupportPage() {
       if (res.ok) {
         const data = await res.json();
         setTickets(data.tickets || []);
+        notifySupportUnread(Number(data.unreadCount) || 0);
       }
     } catch (err) {
       console.error('Failed to load tickets:', err);
@@ -150,9 +157,11 @@ export default function SupportPage() {
         if (res.ok) {
           const data = await res.json();
           setSelectedTicket(data.ticket);
-          setTickets((prev) =>
-            prev.map((t) => (t._id === id ? { ...t, unreadByUser: false } : t))
-          );
+          setTickets((prev) => {
+            const next = prev.map((t) => (t._id === id ? { ...t, unreadByUser: false } : t));
+            notifySupportUnread(next.filter((t) => t.unreadByUser).length);
+            return next;
+          });
         } else {
           toast('Failed to load conversation', 'error');
         }
@@ -698,6 +707,11 @@ export default function SupportPage() {
                     }
                   } else if (t === 'quota') {
                     setNewSubject('Quota increase request');
+                  } else if (
+                    newSubject.startsWith('Upgrade request:') ||
+                    newSubject === 'Quota increase request'
+                  ) {
+                    setNewSubject('');
                   }
                 }}
                 className="h-10 px-3 bg-bg border border-border rounded-lg text-sm font-normal text-text-primary outline-none focus:border-primary"

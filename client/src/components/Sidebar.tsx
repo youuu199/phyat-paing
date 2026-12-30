@@ -38,6 +38,15 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     })();
   }, [user, apiFetch]);
 
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const customEvent = event as CustomEvent<{ unreadCount?: number }>;
+      setUnreadSupport(Math.max(0, Number(customEvent.detail?.unreadCount) || 0));
+    };
+    window.addEventListener('support-unread-changed', handler);
+    return () => window.removeEventListener('support-unread-changed', handler);
+  }, []);
+
   const name = displayName || user?.email?.split('@')[0] || 'User';
   const initials = name.slice(0, 2).toUpperCase();
 

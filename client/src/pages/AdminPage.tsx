@@ -419,6 +419,13 @@ export default function AdminPage() {
         const data: AdminOverview = await res.json();
         setOverview(data);
         setGlobalLimit(data.system.dailyUploadLimit);
+        if (data.support) {
+          setInboxCounts({
+            unreadCount: data.support.unreadByAdmin,
+            pendingUpgrades: data.support.pendingUpgrades,
+            openCount: data.support.open,
+          });
+        }
       }
     } finally {
       setOverviewLoading(false);
@@ -513,9 +520,13 @@ export default function AdminPage() {
         const data = await res.json();
         setSelectedTicket(data.ticket);
         setSelectedTicketUser(data.userSummary || null);
-        setInboxTickets((prev) =>
-          prev.map((t) => (t._id === id ? { ...t, unreadByAdmin: false } : t))
-        );
+        setInboxTickets((prev) => {
+          const wasUnread = prev.some((t) => t._id === id && t.unreadByAdmin);
+          if (wasUnread) {
+            setInboxCounts((c) => ({ ...c, unreadCount: Math.max(0, c.unreadCount - 1) }));
+          }
+          return prev.map((t) => (t._id === id ? { ...t, unreadByAdmin: false } : t));
+        });
         loadOverview();
       } else {
         toast('Failed to load ticket details', 'error');
@@ -961,10 +972,7 @@ export default function AdminPage() {
 
         <nav className="flex flex-col gap-1 flex-1">
           {visibleTabs.map((tab) => {
-            const inboxUnread =
-              tab.id === 'inbox'
-                ? Math.max(inboxCounts.unreadCount, overview?.support?.unreadByAdmin ?? 0)
-                : 0;
+            const inboxUnread = tab.id === 'inbox' ? inboxCounts.unreadCount : 0;
             return (
               <button
                 key={tab.id}
