@@ -53,6 +53,15 @@ flowchart TD
    - `setUserRole()` သည် `'user'` သို့မဟုတ် `'admin'` ကိုသာ ပြောင်းခွင့်ပေးပြီး **`'superadmin'` ကို HTTP API မှ လုံးဝ assign မလုပ်နိုင်ပါ** (`400`)။
    - `checkModerationPermission()` ဖြင့် ကိုယ့်ကိုယ်ကိုနှင့် `superadmin` ကို `400`၊ `admin` က အခြား `admin` ကို ထိလျှင် `403` တားဆီးထားသည်။
 
+### Strict User ↔ Admin Separation & Route Locking
+
+- **Backend API Enforcement:**
+  - `server/src/controllers/authController.js` (`login`) နှင့် `server/src/middleware/auth.js` တို့သည် `admin` / `superadmin` အကောင့်များကို user site မှ **`403 ADMIN_USER_SITE_FORBIDDEN`** ဖြင့် တားဆီးထားသည်။ (User တစ်ဦးကို `admin` သို့ promote လုပ်လိုက်သည်နှင့် သူ့ existing user JWT ချက်ချင်း user site ဝင်မရတော့ပါ။)
+- **Frontend Mutually Exclusive Sessions & Guards:**
+  - `client/src/components/AdminAuthContext.tsx` (`login`) သည် admin ဝင်သည်နှင့် ကျန်နေသော user token/cookie ကို ဖျက်ပြီး `user-session-cleared` event ထုတ်ပေးသည်။
+  - `client/src/components/AuthContext.tsx` (`logout`) သည် `POST /api/v1/auth/logout` ခေါ်၍ `httpOnly` cookie ပါ ရှင်းထုတ်ပြီး `401` သို့မဟုတ် `ADMIN_USER_SITE_FORBIDDEN` ရလျှင် auto-logout လုပ်သည်။
+  - `client/src/App.tsx` တွင် `GuestOnlyRoute` (`/login`, `/signup`), `ProtectedRoute`, `AdminProtectedRoute`, နှင့် `AdminLoginGuard` တို့ဖြင့် login ဝင်ထားလျှင် Logout မနှိပ်မချင်း auth page များ ပြန်ဖွင့်မရအောင်နှင့် admin များ user site မမြင်ရအောင် တားဆီးထားသည်။ (`AdminPage.tsx` မှ user-app link များလည်း ဖယ်ထုတ်ထားသည်။)
+
 ---
 
 ## အပိုင်း (ခ) — Plan & Quota Management (Admin + User Side)

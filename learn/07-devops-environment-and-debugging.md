@@ -20,8 +20,10 @@ flowchart LR
   RENDER --> FX["open.er-api.com (Live FX)"]
 ```
 
-- **Frontend Deploy (`client/vercel.json`):** `npm run build` → `dist/` ကို serve လုပ်ပြီး `/api/(.*)` ကို Render backend URL သို့ rewrite လုပ်ပေးသည်။
-- **Backend Deploy (`render.yaml`):** `rootDir: server`, `buildCommand: npm install`, `startCommand: node src/server.js`။ Secret env vars (`MONGODB_URI`, `CLOUDINARY_*`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`) ကို `sync: false` ထားပြီး Render dashboard မှာပဲ သီးသန့် ဖြည့်သည်။
+- **Frontend Deploy (`client/vercel.json`):** `npm run build` → `dist/` ကို serve လုပ်ပြီး `/api/(.*)` ကို Render backend URL သို့ rewrite လုပ်ပေးသည်။ **SPA fallback rewrite** `{ "source": "/(.*)", "destination": "/index.html" }` ကို `/api/(.*)` ရဲ့ **နောက်တွင်** ထည့်ထားမှသာ `/admin/login`, `/support`, `/settings?tab=plan` တို့ကို refresh လုပ်လျှင် `404` မတက်ပါ။
+- **Backend Deploy (`render.yaml`):** `rootDir: server`, `buildCommand: npm install`, `startCommand: node src/server.js`။ Secret env vars (`MONGODB_URI`, `CLOUDINARY_*`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`) ကို `sync: false` ထားပြီး Render dashboard မှာပဲ သီးသန့် ဖြည့်သည်။
+- **Reverse Proxy (`server/src/app.js`):** Render သည် reverse proxy နောက်မှာ run နေသောကြောင့် `app.set('trust proxy', 1)` ထည့်ထားမှသာ `express-rate-limit` နှင့် `req.ip` က user IP အစစ်ကို မှန်ကန်စွာ ဖတ်နိုင်သည်။
+- **Fixed `JWT_SECRET` Rule:** Admin Portal မှ Vision AI keys များကို MongoDB ထဲ AES-256-GCM encrypted သိမ်းထားချိန် encryption key ကို `JWT_SECRET` မှ derive လုပ်ထား၍ production တွင် `JWT_SECRET` ကို အကြောင်းမဲ့ မပြောင်းရပါ။
 
 ---
 
@@ -91,6 +93,16 @@ flowchart LR
 - **Symptom:** User က reply ပြန်ထားသော ticket ကို ဖွင့်ဖတ်ပြီးသော်လည်း Sidebar ၏ **Support** ဘေးက `1` badge (သို့မဟုတ် Admin Inbox badge) မပျောက်ဘဲ ကျန်နေသည်။
 - **Root Cause:** `Sidebar.tsx` သည် unread count ကို mount လုပ်ချိန်မှာ တစ်ကြိမ်သာ fetch လုပ်ထားသဖြင့် `SupportPage.tsx` က ticket ကို ဖတ်ပြီး `unreadByUser: false` ပြောင်းလိုက်သော်လည်း Sidebar state က stale ဖြစ်နေသည်။ Admin ဘက်တွင်လည်း `Math.max(inboxCounts.unreadCount, overview.support.unreadByAdmin)` သုံးထား၍ နှစ်ခုထဲက တစ်ခု မ-sync ဖြစ်လျှင် badge မပျောက်ပါ။
 - **Fix:** `SupportPage.tsx` မှ `window.dispatchEvent(new CustomEvent('support-unread-changed', { detail: { unreadCount } }))` ထုတ်ပေးပြီး `Sidebar.tsx` တွင် listen လုပ်ကာ ချက်ချင်း update လုပ်သည်။ Admin ဘက်တွင် `loadOverview()` မှ `inboxCounts` ကို sync လုပ်ပြီး `loadInboxThread()` အောင်မြင်သည်နှင့် decrement လုပ်ကာ badge ကို `inboxCounts.unreadCount` တစ်ခုတည်းမှ ပြသည်။
+
+### 13. Currency Flash (`USD` → `MMK`) on Settings Page (`useCurrency.ts`, `SettingsPage.tsx`)
+- **Symptom:** User က Myanmar Kyat (`MMK`) ရွေးထားသော်လည်း **Settings → Currency** ကို ဖွင့်လိုက်တိုင်း `USD` ခဏပေါ်ပြီးမှ millisecond အနည်းငယ်အကြာ `MMK` ပြောင်းသွားသည်။
+- **Root Cause:** `SettingsPage.tsx` တွင် `currency` initial state ကို `'USD'` hardcoded ထားပြီး `GET /api/v1/users/me` response ပြန်လာမှ `setSettings()` ခေါ်ထားသည်။
+- **Fix:** `client/src/hooks/useCurrency.ts` တွင် `getCachedCurrency()` / `setCachedCurrency()` (`localStorage` key: `phyat_paing_currency`) ထည့်၍ first render ကတည်းက saved currency ဖြင့် တန်းပြပြီး `AuthContext.tsx` logout တွင် cache ကို ပြန်ရှင်းထုတ်သည်။
+
+### 14. Settings Tab Ping-Pong Vibration & Scrollbar Shift (`SettingsPage.tsx`, `AppLayout.tsx`, `index.css`)
+- **Symptom:** Settings tab များကို နှိပ်လိုက်တိုင်း page က ခဏတုန်ခါ (vibrate/flicker) သွားသည်။
+- **Root Cause:** `useState(activeTab)` နှင့် `useEffect([searchParams, activeTab])` တို့ အပြန်အလှန် sync လုပ်မိ၍ `newTab → oldTab → newTab` bounce ဖြစ်ခြင်း၊ `Save All` button ဖျောက်/ဖော်ကြောင့် header height ပြောင်းခြင်း၊ နှင့် short/tall tab များအကြား vertical scrollbar ပေါ်လိုက်ပျောက်လိုက် ဖြစ်ခြင်းတို့ကြောင့် ဖြစ်သည်။
+- **Fix:** `activeTab` ကို `searchParams.get('tab')` မှ **single source of truth** အဖြစ် တိုက်ရိုက် derive လုပ်ပြီး `AppLayout.tsx` `<main>` တွင် `scrollbarGutter: 'stable'`၊ `index.css` တွင် `.page-header-row { min-height: 40px }`၊ `.settings-content { min-width: 0 }` နှင့် `.settings-tab { font-weight: 500 }` သတ်မှတ်ခဲ့သည်။
 
 ---
 

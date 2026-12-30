@@ -71,7 +71,7 @@ flowchart LR
 6. [06 — Frontend: React 19, TypeScript & State](06-frontend-react-typescript-and-state.md)
    Lazy loading, Vite `manualChunks`, `AuthContext`, `UploadContext` background uploads + memory cleanup, custom hooks နှင့် theme store
 7. [07 — DevOps, Environment & Real-World Debugging](07-devops-environment-and-debugging.md)
-   `.env` စီမံခန့်ခွဲမှု၊ Vercel + Render deploy architecture နှင့် တကယ်ကြုံခဲ့ရသော bug/CSS/Mongoose/state-sync ဖြေရှင်းနည်း **၁၂ ခု**
+   `.env` စီမံခန့်ခွဲမှု၊ Vercel + Render deploy architecture နှင့် တကယ်ကြုံခဲ့ရသော bug/CSS/Mongoose/state-sync ဖြေရှင်းနည်း **၁၄ ခု**
 8. [08 — Hands-On Exercises & Interview Prep](08-exercises-and-interview-prep.md)
    ကိုယ်တိုင်စမ်းလုပ်ရန် လေ့ကျင့်ခန်း ၈ ခု (Beginner → Advanced) နှင့် Full-Stack အင်တာဗျူး မေးခွန်း/အဖြေ ၁၀ ခု
 9. [09 — Nested Folders & Split-Login Admin Portal](09-nested-folders-and-admin-portal.md)
