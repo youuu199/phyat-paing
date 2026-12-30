@@ -114,7 +114,7 @@ sequenceDiagram
 
 - **`client/src/components/AdminAuthContext.tsx`:** User `AuthContext` နဲ့ လုံးဝ ခွဲထုတ်ထားပြီး `phyat_paing_admin_token` storage key ကို သုံးသည်။
 - **`client/src/pages/AdminLoginPage.tsx` (`/admin/login`):** Dedicated admin sign-in UI; `GET /api/v1/admin/auth/status` ဖြင့် env configured ဖြစ်/မဖြစ် စစ်ပြသည်။
-- **`client/src/pages/AdminPage.tsx` (`/admin/*`):** ကိုယ်ပိုင် Admin Sidebar နှင့် tab ၅ ခု — **Overview**, **Users**, **API Tokens**, **Pricing**, **Settings**။
+- **`client/src/pages/AdminPage.tsx` (`/admin/*`):** ကိုယ်ပိုင် Admin Sidebar နှင့် tab ၆ ခု — **Overview**, **Users**, **Inbox**, **API Tokens** (`superadmin` only), **Pricing**, **Settings**။ 3-tier RBAC, Plan & Quota modal, နှင့် Support Inbox အသေးစိတ်ကို [11 — 3-Tier RBAC, Plan & Quota & Support Inbox](11-rbac-plans-and-support-inbox.md) တွင် ကြည့်ရှုနိုင်ပါသည်။
 - **`client/src/App.tsx`:** Regular user `ProtectedRoute` အပြင်ဘက်တွင် `/admin/login` နှင့် `/admin/*` (`AdminProtectedRoute`) ကို သီးသန့် mount လုပ်ထားပြီး user sidebar/mobile nav ထဲမှ admin link ကို ဖယ်ထားသည်။
 
 ---

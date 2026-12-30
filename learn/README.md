@@ -14,8 +14,9 @@
 2. **MMK Base Currency** စနစ်ဖြင့် live exchange rates အသုံးပြုပြီး သိမ်းဆည်းပေးသည်။
 3. **Cloudinary** ပေါ်တွင် ပုံကို သိမ်းဆည်းပေးသည်။
 4. **MongoDB Atlas + Mongoose** ထဲတွင် user တစ်ဦးချင်း သီးသန့် (per-user isolation) သိမ်းဆည်းပြီး **Nested Folders** (max depth 5) ဖြင့် စနစ်တကျ စုစည်းနိုင်သည်။
-5. **Split-Login Admin Portal** (`/admin/login` + `/admin/*`) ဖြင့် user ban/suspend, daily upload quota, AES-256-GCM encrypted AI keys, SHA-256 hashed API tokens, pricing plans နှင့် site settings တို့ကို စီမံခန့်ခွဲနိုင်သည်။
-6. **Automated Test Suite (54 tests)** နှင့် **Red-Team Security Hardening** ဖြင့် စစ်ဆေးအတည်ပြုထားသည်။
+5. **Split-Login Admin Portal & 3-Tier RBAC** (`/admin/login` + `/admin/*`) ဖြင့် `superadmin` > `admin` > `user` permissions, user ban/suspend, Plan & Quota modal, AES-256-GCM encrypted AI keys, SHA-256 hashed API tokens, pricing plans နှင့် site settings တို့ကို စီမံခန့်ခွဲနိုင်သည်။
+6. **In-App Support Inbox & Upgrade Requests** (`/support` ↔ Admin **Inbox**) ဖြင့် KBZPay/WavePay payment slip upload, threaded replies, 1-click upgrade approval နှင့် instant unread badge clearing တို့ကို လုပ်ဆောင်နိုင်သည်။
+7. **Automated Test Suite (62 tests)** နှင့် **Red-Team Security Hardening** ဖြင့် စစ်ဆေးအတည်ပြုထားသည်။
 
 ---
 
@@ -33,7 +34,7 @@
 | **Auth, Admin & Crypto** | JWT + bcryptjs + `node:crypto` | Dual user/admin cookies, AES-256-GCM, SHA-256 API tokens, `timingSafeEqual` |
 | **Security & Hardening** | Helmet + Rate Limit + Validator | Atomic lockout (`423`), NoSQL/CSV/XSS/IDOR defenses |
 | **Scheduling & Logs** | node-cron + Pino | Daily recurring bills, structured JSON logs (`pino-http`) |
-| **Testing** | Node.js `node:test` | 40 backend tests + 14 native TS frontend tests = **54 tests** |
+| **Testing** | Node.js `node:test` | 48 backend tests + 14 native TS frontend tests = **62 tests** |
 
 ---
 
@@ -50,6 +51,7 @@ flowchart LR
   S7 --> S8["08 Exercises & Interview"]
   S8 --> S9["09 Folders & Admin"]
   S9 --> S10["10 Testing & Red-Team"]
+  S10 --> S11["11 RBAC, Plans & Support"]
 ```
 
 ---
@@ -69,13 +71,15 @@ flowchart LR
 6. [06 — Frontend: React 19, TypeScript & State](06-frontend-react-typescript-and-state.md)
    Lazy loading, Vite `manualChunks`, `AuthContext`, `UploadContext` background uploads + memory cleanup, custom hooks နှင့် theme store
 7. [07 — DevOps, Environment & Real-World Debugging](07-devops-environment-and-debugging.md)
-   `.env` စီမံခန့်ခွဲမှု၊ Vercel + Render deploy architecture နှင့် တကယ်ကြုံခဲ့ရသော bug/CSS/Mongoose/permission ဖြေရှင်းနည်း **၁၁ ခု**
+   `.env` စီမံခန့်ခွဲမှု၊ Vercel + Render deploy architecture နှင့် တကယ်ကြုံခဲ့ရသော bug/CSS/Mongoose/state-sync ဖြေရှင်းနည်း **၁၂ ခု**
 8. [08 — Hands-On Exercises & Interview Prep](08-exercises-and-interview-prep.md)
    ကိုယ်တိုင်စမ်းလုပ်ရန် လေ့ကျင့်ခန်း ၈ ခု (Beginner → Advanced) နှင့် Full-Stack အင်တာဗျူး မေးခွန်း/အဖြေ ၁၀ ခု
 9. [09 — Nested Folders & Split-Login Admin Portal](09-nested-folders-and-admin-portal.md)
    Self-referencing folder tree (max depth 5, circular-move & safe cascade delete), dedicated `/admin/login` + `/admin/*` portal, **AES-256-GCM** encrypted AI keys, **SHA-256** one-time API tokens, ban/suspend JWT revocation နှင့် daily quotas
 10. [10 — Automated Testing & Red-Team Security](10-testing-and-redteam-security.md)
-    **54 automated tests** (`node:test` + `mongodb-memory-server`), **11 red-team security checks** နှင့် Node 24 native TypeScript testing gotchas
+    **62 automated tests** (`node:test` + `mongodb-memory-server`), **11 red-team security checks** နှင့် Node 24 native TypeScript testing gotchas
+11. [11 — 3-Tier RBAC, Plan & Quota & Support Inbox](11-rbac-plans-and-support-inbox.md)
+    `superadmin` > `admin` > `user` hierarchy, Admin & read-only User Plan & Quota UI, In-App Support Tickets / Upgrade Requests Inbox, 1-click approve/reject နှင့် CustomEvent unread badge sync
 
 ---
 
@@ -92,12 +96,12 @@ cd client
 npm install
 npm run dev
 
-# Automated Tests (54 total)
-cd server; npm test   # 40/40 backend tests (in-memory MongoDB)
+# Automated Tests (62 total)
+cd server; npm test   # 48/48 backend tests (in-memory MongoDB)
 cd client; npm test   # 14/14 frontend native TS tests
 cd client; npm run build
 ```
 
-`server/.env` အတွက် `server/.env.example` ကို ကူးယူပြီး `JWT_SECRET`, Vision AI key (`GEMINI_API_KEY`, `GROQ_API_KEY`, သို့မဟုတ် `OPENROUTER_API_KEY`), Cloudinary credentials, (optional) `MONGODB_URI`, နှင့် Admin Portal အတွက် `ADMIN_EMAIL` / `ADMIN_PASSWORD` (သို့မဟုတ် `ADMIN_EMAILS`) တို့ကို ဖြည့်စွက်ပါ။
+`server/.env` အတွက် `server/.env.example` ကို ကူးယူပြီး `JWT_SECRET`, Vision AI key (`GEMINI_API_KEY`, `GROQ_API_KEY`, သို့မဟုတ် `OPENROUTER_API_KEY`), Cloudinary credentials, (optional) `MONGODB_URI`, နှင့် Admin Portal အတွက် `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` (သို့မဟုတ် `SUPERADMIN_EMAILS` / `ADMIN_EMAILS`) တို့ကို ဖြည့်စွက်ပါ။
 
 > **မှတ်ချက်:** AI ကိုယ်တိုင် အခြားပရောဂျက်များအတွက်လည်း ဒီလို `learn/` ဖိုဒါမျိုး ဖန်တီးနိုင်ရန် reusable skill ကို `.agents/skills/create-learn-docs/SKILL.md` နှင့် `.claude/skills/create-learn-docs/SKILL.md` တွင် ထည့်သွင်းပေးထားပါသည်။

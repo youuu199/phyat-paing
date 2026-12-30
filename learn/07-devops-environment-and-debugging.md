@@ -29,7 +29,7 @@ flowchart LR
 
 - **`.env` (ဘယ်တော့မှ Git မတင်ရ):** `.gitignore` တွင် `.env`, `.env.local`, `.env*` ထည့်ထားသည်။
 - **`.env.example` (Git တင်ရမည်):** တကယ့် secret မပါဘဲ လိုအပ်သော variable အမည်များနှင့် placeholder များကိုသာ မှတ်တမ်းတင်ထားသည်။
-- **Admin & Quota env vars:** `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_EMAILS`, နှင့် `DAILY_UPLOAD_LIMIT` တို့ဖြင့် Split Admin Portal (`/admin/login`) နှင့် per-user daily scan limit ကို ထိန်းချုပ်သည်။
+- **Admin & Quota env vars:** `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`, `SUPERADMIN_EMAILS`, `ADMIN_EMAILS`, နှင့် `DAILY_UPLOAD_LIMIT` (legacy fallback: `ADMIN_EMAIL`, `ADMIN_PASSWORD`) တို့ဖြင့် Split Admin Portal (`/admin/login`), 3-tier RBAC နှင့် per-user daily scan limit ကို ထိန်းချုပ်သည်။
 - **`node --watch` gotcha:** `server/src/*.js` ဖိုင် ပြင်လိုက်လျှင် `node --watch` က အလိုအလျောက် restart လုပ်ပေးသော်လည်း **`.env` ဖိုင် ပြင်လိုက်လျှင် auto-restart မလုပ်ပါ**။ `.env` ပြင်ပြီးတိုင်း server ကို manual restart လုပ်ရမည်။
 
 ---
@@ -86,6 +86,11 @@ flowchart LR
 ### 11. Hardcoded Tailwind `bg-*-50` Glare in Dark Mode
 - **Symptom:** Dark mode ဖွင့်ထားချိန် Toast, Dashboard/Analytics icon circles နှင့် budget alert banner များက အဖြူရောင်နီးပါး တောက်နေပြီး white-on-white text ဖတ်မရဖြစ်သည်။
 - **Fix:** Hardcoded `bg-emerald-50`, `bg-indigo-50`, `bg-amber-50`, `bg-red-50` များကို `Toast.tsx`, `DashboardPage.tsx`, `AnalyticsPage.tsx`, `App.tsx`, `ErrorBoundary.tsx` အနှံ့ theme-aware translucent tokens (`bg-primary/15`, `bg-success/15`, `bg-warning/15`, `bg-danger/15`, `bg-bg-card`) ဖြင့် အစားထိုးခဲ့သည်။
+
+### 12. Stuck Unread `1` Badge After Opening Support Ticket (`SupportPage.tsx`, `Sidebar.tsx`, `AdminPage.tsx`)
+- **Symptom:** User က reply ပြန်ထားသော ticket ကို ဖွင့်ဖတ်ပြီးသော်လည်း Sidebar ၏ **Support** ဘေးက `1` badge (သို့မဟုတ် Admin Inbox badge) မပျောက်ဘဲ ကျန်နေသည်။
+- **Root Cause:** `Sidebar.tsx` သည် unread count ကို mount လုပ်ချိန်မှာ တစ်ကြိမ်သာ fetch လုပ်ထားသဖြင့် `SupportPage.tsx` က ticket ကို ဖတ်ပြီး `unreadByUser: false` ပြောင်းလိုက်သော်လည်း Sidebar state က stale ဖြစ်နေသည်။ Admin ဘက်တွင်လည်း `Math.max(inboxCounts.unreadCount, overview.support.unreadByAdmin)` သုံးထား၍ နှစ်ခုထဲက တစ်ခု မ-sync ဖြစ်လျှင် badge မပျောက်ပါ။
+- **Fix:** `SupportPage.tsx` မှ `window.dispatchEvent(new CustomEvent('support-unread-changed', { detail: { unreadCount } }))` ထုတ်ပေးပြီး `Sidebar.tsx` တွင် listen လုပ်ကာ ချက်ချင်း update လုပ်သည်။ Admin ဘက်တွင် `loadOverview()` မှ `inboxCounts` ကို sync လုပ်ပြီး `loadInboxThread()` အောင်မြင်သည်နှင့် decrement လုပ်ကာ badge ကို `inboxCounts.unreadCount` တစ်ခုတည်းမှ ပြသည်။
 
 ---
 

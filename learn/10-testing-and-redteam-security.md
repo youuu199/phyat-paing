@@ -8,21 +8,22 @@
 
 ---
 
-## Testing Architecture Overview (54 Automated Tests)
+## Testing Architecture Overview (62 Automated Tests)
 
 ```mermaid
 flowchart TB
-  TESTS["54 Automated Tests + Production Build"]
-  TESTS --> BE["Backend: server/npm test (40 tests, 8 suites)"]
+  TESTS["62 Automated Tests + Production Build"]
+  TESTS --> BE["Backend: server/npm test (48 tests, 9 suites)"]
   TESTS --> FE["Frontend: client/npm test (14 tests, 4 suites)"]
   TESTS --> BUILD["Build: tsc -b and vite build"]
 
   BE --> BE1["api.integration.test.js (6)"]
   BE --> BE2["security.redteam.test.js (11)"]
-  BE --> BE3["admin.test.js (6)"]
-  BE --> BE4["folders.test.js (4)"]
-  BE --> BE5["visionService.test.js (10)"]
-  BE --> BE6["currencyConversion.test.js (3)"]
+  BE --> BE3["admin.test.js (8)"]
+  BE --> BE4["support.test.js (6)"]
+  BE --> BE5["folders.test.js (4)"]
+  BE --> BE6["visionService.test.js (10)"]
+  BE --> BE7["currencyConversion.test.js (3)"]
 
   FE --> FE1["billStatus.test.ts (4)"]
   FE --> FE2["folders.test.ts (4)"]
@@ -59,9 +60,10 @@ const { default: app } = await import('../src/app.js');
 
 1. **`api.integration.test.js`:** `/api/health`, registration validation, `httpOnly` cookie, 5-attempt lockout (`423`), Bills CRUD + aggregations + CSV export + multipart edit, IDOR isolation, profile/settings persistence။
 2. **`folders.test.js`:** Root/nested subfolder creation, sibling duplicate & color & `MAX_FOLDER_DEPTH` validation, circular-move prevention, bill assign/filter/unfile, safe cascade delete, cross-user IDOR isolation။
-3. **`admin.test.js`:** Split admin login (`env` + `ADMIN_EMAILS`), normal user JWT rejection (`403`), Ban/Suspend immediate JWT revocation (`403`), Unlock, AES-256-GCM provider keys (masked, zero plaintext leak), SHA-256 one-time service API tokens, pricing CRUD + `/api/v1/config/public`, registration toggle (`403`), daily upload quota (`429 DAILY_QUOTA_EXCEEDED`), cascade user delete။
-4. **`visionService.test.js`:** `parseDueDate()` (`DD-MM-YYYY`, Myanmar numerals `၀–၉`, ISO, invalid dates), `parseAndNormalizeResult()` (markdown fences strip, invalid enums), and provider fallback (`503` unconfigured, Groq `429` → OpenRouter, `502` all failed)။
-5. **`currencyConversion.test.js`:** MMK/zero fast-path, live mocked fetch conversion, fallback rates on network failure။
+3. **`admin.test.js` (8 tests):** Split admin login (`env` + `ADMIN_EMAILS`), normal user JWT rejection (`403`), Ban/Suspend immediate JWT revocation (`403`), Unlock, AES-256-GCM provider keys (masked, zero plaintext leak), SHA-256 one-time service API tokens, pricing CRUD + `/api/v1/config/public`, registration toggle (`403`), daily upload quota (`429 DAILY_QUOTA_EXCEEDED`), read-only `GET /api/v1/users/plan` + self-mutation block, 3-tier RBAC (promotion, immediate demotion revocation, `403 SUPERADMIN_REQUIRED`, quota RBAC), cascade user delete။
+4. **`support.test.js` (6 tests):** Auth/RBAC (`401`/`403`), upgrade ticket creation + duplicate pending `409` + cross-user IDOR (`404`), threaded replies & unread flags, 1-click upgrade approval updating `User.planId` & `GET /api/v1/users/plan`, upgrade rejection + RBAC blocking `admin` on staff tickets, user delete cascading `SupportTicket` cleanup။
+5. **`visionService.test.js`:** `parseDueDate()` (`DD-MM-YYYY`, Myanmar numerals `၀–၉`, ISO, invalid dates), `parseAndNormalizeResult()` (markdown fences strip, invalid enums), and provider fallback (`503` unconfigured, Groq `429` → OpenRouter, `502` all failed)။
+6. **`currencyConversion.test.js`:** MMK/zero fast-path, live mocked fetch conversion, fallback rates on network failure။
 
 ### Red-Team Security Checklist (`server/tests/security.redteam.test.js`)
 
