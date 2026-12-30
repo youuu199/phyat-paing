@@ -79,9 +79,12 @@ export interface PaginatedBills {
   hasMore: boolean;
 }
 
+export type UserRole = 'user' | 'admin' | 'superadmin';
+
 export interface User {
   email: string;
   createdAt: string;
+  role?: UserRole;
   isAdmin?: boolean;
 }
 

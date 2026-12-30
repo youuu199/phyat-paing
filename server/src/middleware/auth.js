@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
-import { isAdminEmail } from '../utils/adminConfig.js';
+import { isStaffRole, resolveUserRole } from '../utils/adminConfig.js';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -42,7 +42,7 @@ async function auth(req, res, next) {
 
   try {
     const user = await User.findById(payload.userId)
-      .select('email isSuspended suspendedReason isBanned banReason')
+      .select('email role isSuspended suspendedReason isBanned banReason')
       .lean();
 
     if (!user) {
@@ -67,9 +67,12 @@ async function auth(req, res, next) {
       });
     }
 
+    const userRole = resolveUserRole(user);
     req.userId = payload.userId;
     req.userEmail = user.email;
-    req.isAdmin = isAdminEmail(user.email);
+    req.userRole = userRole;
+    req.isAdmin = isStaffRole(userRole);
+    req.isSuperAdmin = userRole === 'superadmin';
     next();
   } catch (err) {
     next(err);

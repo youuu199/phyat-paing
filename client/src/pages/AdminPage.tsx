@@ -43,6 +43,8 @@ interface AdminOverview {
     suspended: number;
     banned: number;
     locked: number;
+    admins?: number;
+    superadmins?: number;
   };
   bills: {
     total: number;
@@ -72,6 +74,7 @@ interface AdminUserRow {
   email: string;
   displayName: string;
   createdAt: string;
+  role: 'user' | 'admin' | 'superadmin';
   isAdmin: boolean;
   isLocked: boolean;
   lockUntil: string | null;
@@ -141,10 +144,10 @@ interface SiteSettings {
   };
 }
 
-const NAV_TABS: Array<{ id: AdminTab; label: string; icon: React.ElementType }> = [
+const NAV_TABS: Array<{ id: AdminTab; label: string; icon: React.ElementType; superAdminOnly?: boolean }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'users', label: 'Users', icon: Users },
-  { id: 'tokens', label: 'API Tokens', icon: KeyRound },
+  { id: 'tokens', label: 'API Tokens', icon: KeyRound, superAdminOnly: true },
   { id: 'pricing', label: 'Pricing', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -166,6 +169,28 @@ function formatUptime(seconds: number): string {
   if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
+}
+
+function RoleBadge({ role }: { role: 'user' | 'admin' | 'superadmin' }) {
+  if (role === 'superadmin') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/20 text-primary whitespace-nowrap">
+        Superadmin
+      </span>
+    );
+  }
+  if (role === 'admin') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent/20 text-accent whitespace-nowrap">
+        Admin
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-bg border border-border text-text-secondary whitespace-nowrap">
+      User
+    </span>
+  );
 }
 
 function StatusPill({ user }: { user: AdminUserRow }) {
@@ -265,6 +290,8 @@ export default function AdminPage() {
   const { admin, logout, adminFetch } = useAdminAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const isSuperAdmin = admin?.role === 'superadmin';
+  const visibleTabs = NAV_TABS.filter((t) => !t.superAdminOnly || isSuperAdmin);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [busy, setBusy] = useState(false);
@@ -282,6 +309,7 @@ export default function AdminPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [roleFilter, setRoleFilter] = useState('all');
   const [skip, setSkip] = useState(0);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
   const [moderationModal, setModerationModal] = useState<{
@@ -344,6 +372,7 @@ export default function AdminPage() {
     try {
       const params = new URLSearchParams({
         status: statusFilter,
+        role: roleFilter,
         limit: String(PAGE_SIZE),
         skip: String(skip),
       });
@@ -361,7 +390,7 @@ export default function AdminPage() {
     } finally {
       setUsersLoading(false);
     }
-  }, [adminFetch, statusFilter, debouncedSearch, skip]);
+  }, [adminFetch, statusFilter, roleFilter, debouncedSearch, skip]);
 
   const loadTokens = useCallback(async () => {
     const res = await adminFetch('/api/v1/admin/tokens');
@@ -403,10 +432,30 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (activeTab === 'users') loadUsers();
-    else if (activeTab === 'tokens') loadTokens();
+    else if (activeTab === 'tokens' && isSuperAdmin) loadTokens();
     else if (activeTab === 'pricing' && !pricingLoaded) loadPricing();
     else if (activeTab === 'settings' && !siteSettings) loadSettings();
-  }, [activeTab, loadUsers, loadTokens, loadPricing, loadSettings, pricingLoaded, siteSettings]);
+  }, [activeTab, isSuperAdmin, loadUsers, loadTokens, loadPricing, loadSettings, pricingLoaded, siteSettings]);
+
+  const handleChangeRole = async (row: AdminUserRow, nextRole: 'user' | 'admin') => {
+    setBusy(true);
+    try {
+      const res = await adminFetch(`/api/v1/admin/users/${row._id}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: nextRole }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(body.error || 'Failed to update role', 'error');
+        return;
+      }
+      toast(`${row.email} is now ${nextRole}`, 'success');
+      await Promise.all([loadUsers(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSignOut = async () => {
     await logout();
@@ -715,7 +764,7 @@ export default function AdminPage() {
         </div>
 
         <nav className="flex flex-col gap-1 flex-1">
-          {NAV_TABS.map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -735,8 +784,8 @@ export default function AdminPage() {
         <div className="pt-4 border-t border-white/10 flex flex-col gap-2">
           <div className="px-2">
             <div className="text-[11px] font-medium text-slate-200 truncate">{admin?.email}</div>
-            <div className="text-[10px] text-slate-400">
-              {admin?.source === 'env' ? 'Master Admin' : 'Admin User'}
+            <div className="mt-1">
+              <RoleBadge role={admin?.role || 'admin'} />
             </div>
           </div>
           <Link
@@ -778,7 +827,7 @@ export default function AdminPage() {
           </div>
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
-          {NAV_TABS.map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -935,7 +984,9 @@ export default function AdminPage() {
                   <HealthRow label="OpenRouter Vision" ok={Boolean(overview?.system.visionProviders.openrouter)} />
                 </div>
                 <div className="pt-1 text-[11px] text-text-muted flex items-center justify-between">
-                  <span>API Tokens: {overview?.apiTokens.active ?? 0} active</span>
+                  <span>
+                    {overview?.users.superadmins ?? 0} super · {overview?.users.admins ?? 0} admin
+                  </span>
                   <span>Quota: {overview?.system.dailyUploadLimit || '∞'}/d</span>
                 </div>
               </div>
@@ -968,19 +1019,32 @@ export default function AdminPage() {
 
             <div className="bg-bg-card rounded-xl border border-border overflow-hidden">
               <div className="p-4 border-b border-border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                <div className="inline-flex items-center p-0.5 bg-bg rounded-lg border border-border overflow-x-auto max-w-full">
-                  {USER_STATUS_FILTERS.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => { setStatusFilter(f.id); setSkip(0); }}
-                      className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                        statusFilter === f.id ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex items-center p-0.5 bg-bg rounded-lg border border-border overflow-x-auto max-w-full">
+                    {USER_STATUS_FILTERS.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => { setStatusFilter(f.id); setSkip(0); }}
+                        className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                          statusFilter === f.id ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    value={roleFilter}
+                    onChange={(e) => { setRoleFilter(e.target.value); setSkip(0); }}
+                    aria-label="Filter by role"
+                    className="h-8 px-2.5 bg-bg border border-border rounded-lg text-xs text-text-primary outline-none focus:border-primary"
+                  >
+                    <option value="all">All Roles</option>
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                    <option value="superadmin">Superadmin</option>
+                  </select>
                 </div>
 
                 <div className="flex items-center gap-2 h-9 px-3 bg-bg rounded-lg border border-border w-full lg:w-[260px]">
@@ -996,13 +1060,14 @@ export default function AdminPage() {
               </div>
 
               <div className="overflow-x-auto">
-                <div className="min-w-[740px]">
+                <div className="min-w-[820px]">
                   <div className="flex items-center h-11 px-4 bg-bg text-text-muted text-xs font-semibold">
                     <div className="flex-1 min-w-[180px] pr-2">User</div>
+                    <div className="w-[105px] shrink-0 pr-2">Role</div>
                     <div className="w-[95px] shrink-0 pr-2">Activity</div>
-                    <div className="w-[160px] shrink-0 pr-2">Plan & Quota</div>
-                    <div className="w-[100px] shrink-0 pr-2">Status</div>
-                    <div className="w-[170px] shrink-0 text-right">Actions</div>
+                    <div className="w-[155px] shrink-0 pr-2">Plan & Quota</div>
+                    <div className="w-[95px] shrink-0 pr-2">Status</div>
+                    <div className="w-[165px] shrink-0 text-right">Actions</div>
                   </div>
 
                   {usersLoading && users.length === 0 ? (
@@ -1016,26 +1081,41 @@ export default function AdminPage() {
                   ) : (
                     users.map((row) => {
                       const isEditing = editingQuotaId === row._id;
-                      const isProtected = row.isAdmin;
+                      const isSelf = row.email === admin?.email;
+                      const isProtected =
+                        row.role === 'superadmin' || isSelf || (!isSuperAdmin && row.role === 'admin');
+                      const canEditRole = isSuperAdmin && row.role !== 'superadmin' && !isSelf;
                       return (
                         <div
                           key={row._id}
                           className="flex items-center min-h-14 py-2.5 px-4 border-t border-border hover:bg-bg/40 transition-colors"
                         >
                           <div className="flex-1 min-w-[180px] pr-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[13px] font-medium text-text-primary truncate">
-                                {row.displayName || row.email.split('@')[0]}
-                              </span>
-                              {row.isAdmin && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/15 text-primary shrink-0">
-                                  Admin
-                                </span>
-                              )}
-                            </div>
+                            <span className="text-[13px] font-medium text-text-primary truncate block">
+                              {row.displayName || row.email.split('@')[0]}
+                            </span>
                             <span className="text-[11px] text-text-muted truncate block">
                               {row.email}
                             </span>
+                          </div>
+
+                          <div className="w-[105px] shrink-0 pr-2">
+                            {canEditRole ? (
+                              <select
+                                value={row.role}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  handleChangeRole(row, e.target.value as 'user' | 'admin')
+                                }
+                                aria-label={`Role for ${row.email}`}
+                                className="h-7 px-1.5 bg-bg border border-border rounded-md text-[11px] font-medium text-text-primary outline-none focus:border-primary"
+                              >
+                                <option value="user">User</option>
+                                <option value="admin">Admin</option>
+                              </select>
+                            ) : (
+                              <RoleBadge role={row.role} />
+                            )}
                           </div>
 
                           <div className="w-[95px] shrink-0 pr-2 text-[11px]">
@@ -1043,7 +1123,7 @@ export default function AdminPage() {
                             <div className="text-text-muted">{row.todayUploadCount} today · {row.folderCount}f</div>
                           </div>
 
-                          <div className="w-[160px] shrink-0 pr-2">
+                          <div className="w-[155px] shrink-0 pr-2">
                             {isEditing ? (
                               <div className="flex flex-col gap-1">
                                 <div className="flex items-center gap-1">
@@ -1224,8 +1304,8 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* === API TOKENS & PROVIDER KEYS === */}
-        {activeTab === 'tokens' && (
+        {/* === API TOKENS & PROVIDER KEYS (SUPERADMIN ONLY) === */}
+        {activeTab === 'tokens' && isSuperAdmin && (
           <div className="flex flex-col gap-5">
             <div>
               <h1 className="font-heading text-xl sm:text-2xl font-bold text-text-primary">
@@ -1452,26 +1532,35 @@ export default function AdminPage() {
                   Configure public pricing tiers and per-plan daily upload limits
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleAddPlan}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-bg-card border border-border text-xs font-medium text-text-primary hover:bg-bg"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Plan
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleSavePricing}
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-dark disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Save Pricing
-                </button>
-              </div>
+              {isSuperAdmin && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAddPlan}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-bg-card border border-border text-xs font-medium text-text-primary hover:bg-bg"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Plan
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSavePricing}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-dark disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Save Pricing
+                  </button>
+                </div>
+              )}
             </div>
+
+            {!isSuperAdmin && (
+              <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-warning/10 border border-warning/30 text-xs text-text-primary">
+                <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+                <span>Read-only view — only a Superadmin can edit pricing plans.</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {plans.map((plan, idx) => (
@@ -1612,16 +1701,25 @@ export default function AdminPage() {
                   Control registrations, maintenance mode, defaults, and announcements
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={busy || !siteSettings}
-                onClick={handleSaveSettings}
-                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-dark disabled:opacity-50"
-              >
-                <Save className="w-3.5 h-3.5" />
-                Save Settings
-              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={busy || !siteSettings}
+                  onClick={handleSaveSettings}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-dark disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save Settings
+                </button>
+              )}
             </div>
+
+            {!isSuperAdmin && (
+              <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-warning/10 border border-warning/30 text-xs text-text-primary">
+                <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+                <span>Read-only view — only a Superadmin can edit site settings.</span>
+              </div>
+            )}
 
             {!siteSettings ? (
               <div className="py-12 text-center text-xs text-text-muted">Loading settings...</div>

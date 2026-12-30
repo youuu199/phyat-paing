@@ -2,9 +2,10 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import {
-  getEnvAdminCredentials,
+  getEnvSuperAdminCredentials,
   isAdminConfigured,
-  isAdminEmail,
+  isStaffRole,
+  resolveUserRole,
 } from '../utils/adminConfig.js';
 import { timingSafeEqualStr } from '../utils/cryptoUtil.js';
 
@@ -13,7 +14,7 @@ const ADMIN_JWT_EXPIRES_IN = '24h';
 const ADMIN_COOKIE_MAX_AGE = 24 * 60 * 60 * 1000;
 
 function makeAdminToken(payload) {
-  return jwt.sign({ ...payload, role: 'admin' }, JWT_SECRET, {
+  return jwt.sign(payload, JWT_SECRET, {
     expiresIn: ADMIN_JWT_EXPIRES_IN,
   });
 }
@@ -31,19 +32,24 @@ function setAdminCookie(res, token) {
 
 /**
  * GET /api/v1/admin/auth/status
- * Public — returns ONLY whether admin credentials are configured (no sensitive info).
+ * Public — returns ONLY whether any staff login method is configured.
  */
-export const getAdminAuthStatus = (req, res) => {
-  res.json({ configured: isAdminConfigured() });
+export const getAdminAuthStatus = async (req, res, next) => {
+  try {
+    const hasDbStaff = Boolean(await User.exists({ role: { $in: ['admin', 'superadmin'] } }));
+    res.json({ configured: isAdminConfigured() || hasDbStaff });
+  } catch (err) {
+    next(err);
+  }
 };
 
 /**
  * POST /api/v1/admin/auth/login
  * Body: { email, password }
  *
- * Separate login endpoint strictly for the Admin Portal.
- * Checks env ADMIN_EMAIL + ADMIN_PASSWORD first (timing-safe),
- * then falls back to registered User accounts listed in ADMIN_EMAILS.
+ * Supports:
+ *  1. Env `SUPERADMIN_EMAIL` + `SUPERADMIN_PASSWORD` (or legacy `ADMIN_EMAIL` + `ADMIN_PASSWORD`) -> role: 'superadmin'
+ *  2. Registered DB User whose resolved role is `'superadmin'` or `'admin'`
  */
 export const adminLogin = async (req, res, next) => {
   try {
@@ -52,36 +58,42 @@ export const adminLogin = async (req, res, next) => {
       return res.status(400).json({ error: 'Email and password must be valid strings' });
     }
 
-    if (!isAdminConfigured()) {
+    const hasDbStaff = Boolean(await User.exists({ role: { $in: ['admin', 'superadmin'] } }));
+    if (!isAdminConfigured() && !hasDbStaff) {
       return res.status(503).json({
         error:
-          'Admin login is not configured. Set ADMIN_EMAIL and ADMIN_PASSWORD (or ADMIN_EMAILS) in server/.env.',
+          'Admin login is not configured. Set SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD (or ADMIN_EMAIL/ADMIN_PASSWORD) in server/.env.',
         code: 'ADMIN_NOT_CONFIGURED',
       });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // 1. Check dedicated env admin credentials (timing-safe)
-    const envCreds = getEnvAdminCredentials();
+    // 1. Check dedicated env superadmin credentials (timing-safe)
+    const envCreds = getEnvSuperAdminCredentials();
     if (
       envCreds.email &&
       envCreds.password &&
       timingSafeEqualStr(normalizedEmail, envCreds.email) &&
       timingSafeEqualStr(password, envCreds.password)
     ) {
-      const token = makeAdminToken({ email: envCreds.email, source: 'env' });
+      const token = makeAdminToken({
+        email: envCreds.email,
+        source: 'env',
+        role: 'superadmin',
+      });
       setAdminCookie(res, token);
       return res.json({
         token,
-        admin: { email: envCreds.email, source: 'env', role: 'admin' },
+        admin: { email: envCreds.email, source: 'env', role: 'superadmin' },
       });
     }
 
-    // 2. Fall back to User accounts listed in ADMIN_EMAILS
-    if (isAdminEmail(normalizedEmail)) {
-      const user = await User.findOne({ email: normalizedEmail });
-      if (user) {
+    // 2. Check registered User with resolved role 'admin' or 'superadmin'
+    const user = await User.findOne({ email: normalizedEmail });
+    if (user) {
+      const resolvedRole = resolveUserRole(user);
+      if (isStaffRole(resolvedRole)) {
         if (user.isLocked()) {
           const lockMinutes = Math.ceil((user.lockUntil - Date.now()) / (60 * 1000));
           return res.status(423).json({
@@ -100,12 +112,13 @@ export const adminLogin = async (req, res, next) => {
         const token = makeAdminToken({
           email: user.email,
           source: 'user',
+          role: resolvedRole,
           userId: user._id.toString(),
         });
         setAdminCookie(res, token);
         return res.json({
           token,
-          admin: { email: user.email, source: 'user', role: 'admin' },
+          admin: { email: user.email, source: 'user', role: resolvedRole },
         });
       }
     }
@@ -124,7 +137,7 @@ export const getAdminMe = (req, res) => {
   res.json({
     email: req.admin.email,
     source: req.admin.source,
-    role: 'admin',
+    role: req.admin.role,
   });
 };
 

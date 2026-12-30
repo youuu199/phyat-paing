@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import validator from 'validator';
 import User from '../models/User.js';
 import { getOrCreateSystemConfig } from '../models/SystemConfig.js';
-import { isAdminEmail } from '../utils/adminConfig.js';
+import { isStaffRole, resolveUserRole } from '../utils/adminConfig.js';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = '7d';
@@ -87,12 +87,14 @@ export const register = async (req, res, next) => {
     // Set httpOnly cookie
     setTokenCookie(res, token);
 
+    const role = resolveUserRole(user);
     res.status(201).json({
       token, // Also send in body for backward compatibility
       user: {
         email: user.email,
         createdAt: user.createdAt,
-        isAdmin: isAdminEmail(user.email),
+        role,
+        isAdmin: isStaffRole(role),
       },
     });
   } catch (err) {
@@ -166,12 +168,14 @@ export const login = async (req, res, next) => {
     // Set httpOnly cookie
     setTokenCookie(res, token);
 
+    const role = resolveUserRole(user);
     res.json({
       token, // Also send in body for backward compatibility
       user: {
         email: user.email,
         createdAt: user.createdAt,
-        isAdmin: isAdminEmail(user.email),
+        role,
+        isAdmin: isStaffRole(role),
       },
     });
   } catch (err) {
@@ -187,15 +191,17 @@ export const login = async (req, res, next) => {
  */
 export const getMe = async (req, res, next) => {
   try {
-    const user = await User.findById(req.userId).select('email createdAt');
+    const user = await User.findById(req.userId).select('email role createdAt');
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
     }
 
+    const role = resolveUserRole(user);
     res.json({
       email: user.email,
       createdAt: user.createdAt,
-      isAdmin: isAdminEmail(user.email),
+      role,
+      isAdmin: isStaffRole(role),
     });
   } catch (err) {
     next(err);

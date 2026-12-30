@@ -7,8 +7,8 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 process.env.JWT_SECRET = 'test-admin-secret-0123456789abcdef0123456789abcdef';
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
-process.env.ADMIN_EMAIL = 'master@example.com';
-process.env.ADMIN_PASSWORD = 'MasterPassword123!';
+process.env.SUPERADMIN_EMAIL = 'master@example.com';
+process.env.SUPERADMIN_PASSWORD = 'MasterPassword123!';
 process.env.ADMIN_EMAILS = 'adminuser@example.com';
 process.env.DAILY_UPLOAD_LIMIT = '2';
 
@@ -31,6 +31,7 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
   let userToken;
   let userId;
   let adminUserId;
+  let superUserId;
 
   before(async () => {
     mongod = await MongoMemoryServer.create();
@@ -41,13 +42,14 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     const addr = server.address();
     baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    // Register a regular user & an ADMIN_EMAILS user
+    // Register a regular user & an ADMIN_EMAILS user (attempting role mass-assignment)
     const userRes = await api('/api/v1/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'member@example.com',
         password: 'Password123',
+        role: 'superadmin',
         isAdmin: true,
         isBanned: false,
         dailyUploadLimitOverride: 999,
@@ -55,6 +57,7 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     });
     assert.equal(userRes.status, 201);
     const userBody = await userRes.json();
+    assert.equal(userBody.user.role, 'user');
     assert.equal(userBody.user.isAdmin, false);
     userToken = userBody.token;
     userId = (await User.findOne({ email: 'member@example.com' }))._id.toString();
@@ -66,6 +69,17 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     });
     assert.equal(adminUserRes.status, 201);
     adminUserId = (await User.findOne({ email: 'adminuser@example.com' }))._id.toString();
+
+    const superUserRes = await api('/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'superpeer@example.com', password: 'Password123' }),
+    });
+    assert.equal(superUserRes.status, 201);
+    const superDoc = await User.findOne({ email: 'superpeer@example.com' });
+    superDoc.role = 'superadmin';
+    await superDoc.save();
+    superUserId = superDoc._id.toString();
   });
 
   after(async () => {
@@ -141,14 +155,14 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     assert.equal((await meRes.json()).email, 'master@example.com');
   });
 
-  it('supports ban/unban, suspend/unsuspend, unlock, and protects admin accounts', async () => {
-    // Cannot ban admin user
-    const banAdmin = await api(`/api/v1/admin/users/${adminUserId}/ban`, {
+  it('supports ban/unban, suspend/unsuspend, unlock, and protects superadmin accounts', async () => {
+    // Cannot ban a superadmin account
+    const banSuper = await api(`/api/v1/admin/users/${superUserId}/ban`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
       body: JSON.stringify({ banned: true }),
     });
-    assert.equal(banAdmin.status, 400);
+    assert.equal(banSuper.status, 400);
 
     // Ban member -> existing JWT revoked immediately (403 ACCOUNT_BANNED)
     const banRes = await api(`/api/v1/admin/users/${userId}/ban`, {
@@ -339,13 +353,121 @@ describe('Split Admin Portal API (Auth, Moderation, Tokens, Pricing, Settings)',
     assert.equal((await quotaRes.json()).code, 'DAILY_QUOTA_EXCEEDED');
   });
 
-  it('cascades deletion of user bills & folders and protects admin accounts', async () => {
-    await Folder.create({ userId, name: 'TestFolder', color: '#4F46E5' });
-    const delAdmin = await api(`/api/v1/admin/users/${adminUserId}`, {
+  it('enforces 3-tier RBAC (superadmin > admin > user) including promotion & immediate demotion revocation', async () => {
+    // Register a fresh user to promote -> admin -> demote -> user
+    const regRes = await api('/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'staff@example.com', password: 'Password123' }),
+    });
+    assert.equal(regRes.status, 201);
+    const staffId = (await User.findOne({ email: 'staff@example.com' }))._id.toString();
+
+    // Superadmin cannot assign 'superadmin' via HTTP API
+    const badPromote = await api(`/api/v1/admin/users/${staffId}/role`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ role: 'superadmin' }),
+    });
+    assert.equal(badPromote.status, 400);
+
+    // Superadmin promotes staff -> admin
+    const promoteRes = await api(`/api/v1/admin/users/${staffId}/role`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ role: 'admin' }),
+    });
+    assert.equal(promoteRes.status, 200);
+    assert.equal((await promoteRes.json()).role, 'admin');
+
+    // Promoted admin logs in at /admin/auth/login -> role === 'admin'
+    const staffLoginRes = await api('/api/v1/admin/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'staff@example.com', password: 'Password123' }),
+    });
+    assert.equal(staffLoginRes.status, 200);
+    const staffLoginBody = await staffLoginRes.json();
+    assert.equal(staffLoginBody.admin.role, 'admin');
+    const staffAdminToken = staffLoginBody.token;
+
+    // Admin CAN view overview, users, pricing, settings
+    assert.equal(
+      (await api('/api/v1/admin/overview', { headers: { Authorization: `Bearer ${staffAdminToken}` } })).status,
+      200
+    );
+    assert.equal(
+      (await api('/api/v1/admin/users?role=admin', { headers: { Authorization: `Bearer ${staffAdminToken}` } })).status,
+      200
+    );
+    assert.equal(
+      (await api('/api/v1/admin/pricing', { headers: { Authorization: `Bearer ${staffAdminToken}` } })).status,
+      200
+    );
+    assert.equal(
+      (await api('/api/v1/admin/settings', { headers: { Authorization: `Bearer ${staffAdminToken}` } })).status,
+      200
+    );
+
+    // Admin CANNOT access superadmin-only endpoints (403 SUPERADMIN_REQUIRED)
+    const superOnly = [
+      ['GET', '/api/v1/admin/tokens'],
+      ['PUT', '/api/v1/admin/provider-keys'],
+      ['POST', '/api/v1/admin/tokens'],
+      ['PUT', '/api/v1/admin/pricing'],
+      ['PUT', '/api/v1/admin/settings'],
+      ['PATCH', `/api/v1/admin/users/${userId}/role`],
+    ];
+    for (const [method, path] of superOnly) {
+      const res = await api(path, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+        body: method === 'GET' ? undefined : JSON.stringify({}),
+      });
+      assert.equal(res.status, 403, `admin must be blocked from ${method} ${path}`);
+      assert.equal((await res.json()).code, 'SUPERADMIN_REQUIRED');
+    }
+
+    // Admin CANNOT ban or delete another admin (403)
+    const banOtherAdmin = await api(`/api/v1/admin/users/${adminUserId}/ban`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffAdminToken}` },
+      body: JSON.stringify({ banned: true }),
+    });
+    assert.equal(banOtherAdmin.status, 403);
+
+    const delOtherAdmin = await api(`/api/v1/admin/users/${adminUserId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${staffAdminToken}` },
+    });
+    assert.equal(delOtherAdmin.status, 403);
+
+    // Superadmin demotes staff back to user -> existing admin JWT revoked immediately!
+    const demoteRes = await api(`/api/v1/admin/users/${staffId}/role`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${envAdminToken}` },
+      body: JSON.stringify({ role: 'user' }),
+    });
+    assert.equal(demoteRes.status, 200);
+    assert.equal(
+      (await api('/api/v1/admin/overview', { headers: { Authorization: `Bearer ${staffAdminToken}` } })).status,
+      403
+    );
+
+    // Cleanup temp staff user
+    await api(`/api/v1/admin/users/${staffId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${envAdminToken}` },
     });
-    assert.equal(delAdmin.status, 400);
+  });
+
+  it('cascades deletion of user bills & folders and protects superadmin accounts', async () => {
+    await Folder.create({ userId, name: 'TestFolder', color: '#4F46E5' });
+    const delSuper = await api(`/api/v1/admin/users/${superUserId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${envAdminToken}` },
+    });
+    assert.equal(delSuper.status, 400);
 
     const delRes = await api(`/api/v1/admin/users/${userId}`, {
       method: 'DELETE',

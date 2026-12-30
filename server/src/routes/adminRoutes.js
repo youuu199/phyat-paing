@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import requireAdminAuth from '../middleware/requireAdminAuth.js';
+import requireSuperAdmin from '../middleware/requireSuperAdmin.js';
 import {
   getAdminAuthStatus,
   adminLogin,
@@ -10,6 +11,7 @@ import {
 import {
   getAdminOverview,
   listUsers,
+  setUserRole,
   setUserSuspension,
   setUserBan,
   unlockUser,
@@ -48,13 +50,13 @@ router.get('/auth/status', getAdminAuthStatus);
 router.post('/auth/login', adminAuthLimiter, adminLogin);
 router.post('/auth/logout', adminLogout);
 
-// Everything below requires valid admin JWT (role === 'admin')
+// Everything below requires valid staff JWT ('admin' or 'superadmin')
 router.use(requireAdminAuth, adminLimiter);
 
 router.get('/auth/me', getAdminMe);
 router.get('/overview', getAdminOverview);
 
-// User moderation & quotas
+// User moderation & quotas (admin -> users only; superadmin -> users & admins)
 router.get('/users', listUsers);
 router.patch('/users/:id/suspend', setUserSuspension);
 router.patch('/users/:id/ban', setUserBan);
@@ -62,18 +64,21 @@ router.post('/users/:id/unlock', unlockUser);
 router.patch('/users/:id/quota', setUserQuota);
 router.delete('/users/:id', deleteUserAccount);
 
-// API tokens & Vision AI provider keys
-router.get('/tokens', getTokensAndProviders);
-router.put('/provider-keys', updateProviderKeys);
-router.post('/tokens', createServiceToken);
-router.delete('/tokens/:id', deleteServiceToken);
-
-// Pricing plans
+// Read-only for admin; mutable strictly for superadmin
 router.get('/pricing', getPricingPlans);
-router.put('/pricing', updatePricingPlans);
-
-// Global site settings
 router.get('/settings', getSiteSettings);
-router.put('/settings', updateSiteSettings);
+
+// ---------------- SUPERADMIN ONLY ----------------
+router.patch('/users/:id/role', requireSuperAdmin, setUserRole);
+
+// API tokens & Vision AI provider keys
+router.get('/tokens', requireSuperAdmin, getTokensAndProviders);
+router.put('/provider-keys', requireSuperAdmin, updateProviderKeys);
+router.post('/tokens', requireSuperAdmin, createServiceToken);
+router.delete('/tokens/:id', requireSuperAdmin, deleteServiceToken);
+
+// Pricing plans & global site settings mutations
+router.put('/pricing', requireSuperAdmin, updatePricingPlans);
+router.put('/settings', requireSuperAdmin, updateSiteSettings);
 
 export default router;

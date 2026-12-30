@@ -62,8 +62,10 @@ export default function AdminLoginPage() {
               <div className="flex flex-col gap-1">
                 <span className="font-semibold">Admin login not configured yet</span>
                 <span className="text-text-secondary">
-                  Add <code className="font-mono text-text-primary">ADMIN_EMAIL</code> and{' '}
-                  <code className="font-mono text-text-primary">ADMIN_PASSWORD</code> to{' '}
+                  Add <code className="font-mono text-text-primary">SUPERADMIN_EMAIL</code> and{' '}
+                  <code className="font-mono text-text-primary">SUPERADMIN_PASSWORD</code> (or{' '}
+                  <code className="font-mono text-text-primary">ADMIN_EMAIL</code> /{' '}
+                  <code className="font-mono text-text-primary">ADMIN_PASSWORD</code>) to{' '}
                   <code className="font-mono text-text-primary">server/.env</code> and restart the backend.
                 </span>
               </div>

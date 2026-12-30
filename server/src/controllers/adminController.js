@@ -5,7 +5,11 @@ import Folder from '../models/Folder.js';
 import ApiToken from '../models/ApiToken.js';
 import { getOrCreateSystemConfig } from '../models/SystemConfig.js';
 import { deleteFromCloudinary } from '../utils/cloudinaryStorage.js';
-import { getDailyUploadLimit, isAdminEmail } from '../utils/adminConfig.js';
+import {
+  getDailyUploadLimit,
+  isStaffRole,
+  resolveUserRole,
+} from '../utils/adminConfig.js';
 import {
   decryptSecret,
   encryptSecret,
@@ -20,6 +24,28 @@ const VALID_SCOPES = ['read', 'upload', 'admin:metrics'];
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Enforces 3-tier RBAC moderation rules:
+ *  - Nobody can act on themselves (400)
+ *  - Nobody can act on a `superadmin` (400)
+ *  - Only `superadmin` can act on an `admin` (403)
+ */
+function checkModerationPermission(req, targetDoc, actionVerb) {
+  const targetId = targetDoc._id.toString();
+  const targetRole = resolveUserRole(targetDoc);
+
+  if (req.userId && targetId === req.userId) {
+    return { status: 400, error: `You cannot ${actionVerb} your own account` };
+  }
+  if (targetRole === 'superadmin') {
+    return { status: 400, error: `Superadmin accounts cannot be ${actionVerb}d` };
+  }
+  if (targetRole === 'admin' && req.admin?.role !== 'superadmin') {
+    return { status: 403, error: 'Only superadmin can manage admin accounts' };
+  }
+  return null;
 }
 
 function getUtcStartOfDay(daysAgo = 0) {
@@ -107,6 +133,7 @@ export const getAdminOverview = async (req, res, next) => {
       activeTokens,
       dailyAgg,
       sysConfig,
+      allRoleUsers,
     ] = await Promise.all([
       User.countDocuments({}),
       User.countDocuments({ createdAt: { $gte: start7d } }),
@@ -132,7 +159,16 @@ export const getAdminOverview = async (req, res, next) => {
         { $sort: { _id: 1 } },
       ]),
       getOrCreateSystemConfig(),
+      User.find({}).select('email role').lean(),
     ]);
+
+    let adminsCount = 0;
+    let superadminsCount = 0;
+    for (const u of allRoleUsers) {
+      const r = resolveUserRole(u);
+      if (r === 'superadmin') superadminsCount += 1;
+      else if (r === 'admin') adminsCount += 1;
+    }
 
     const dailyMap = new Map(dailyAgg.map((row) => [row._id, row.count]));
     const dailyUploads = [];
@@ -151,6 +187,8 @@ export const getAdminOverview = async (req, res, next) => {
         suspended: suspendedUsers,
         banned: bannedUsers,
         locked: lockedUsers,
+        admins: adminsCount,
+        superadmins: superadminsCount,
       },
       bills: {
         total: totalBills,
@@ -189,7 +227,7 @@ export const getAdminOverview = async (req, res, next) => {
 };
 
 /**
- * GET /api/v1/admin/users?search=&status=all|active|suspended|banned|locked&limit=20&skip=0
+ * GET /api/v1/admin/users?search=&status=all|active|suspended|banned|locked&role=all|user|admin|superadmin&limit=20&skip=0
  */
 export const listUsers = async (req, res, next) => {
   try {
@@ -199,6 +237,7 @@ export const listUsers = async (req, res, next) => {
     const skip = Number.isFinite(rawSkip) && rawSkip >= 0 ? Math.floor(rawSkip) : 0;
 
     const status = typeof req.query.status === 'string' ? req.query.status : 'all';
+    const roleFilter = typeof req.query.role === 'string' ? req.query.role : 'all';
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
 
     const now = new Date();
@@ -225,18 +264,25 @@ export const listUsers = async (req, res, next) => {
       ];
     }
 
-    const [users, total, sysConfig] = await Promise.all([
-      User.find(filter)
-        .select(
-          'email displayName createdAt loginAttempts lockUntil isSuspended suspendedReason suspendedAt isBanned banReason bannedAt planId dailyUploadLimitOverride'
-        )
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      User.countDocuments(filter),
-      getOrCreateSystemConfig(),
-    ]);
+    const selectFields =
+      'email role displayName createdAt loginAttempts lockUntil isSuspended suspendedReason suspendedAt isBanned banReason bannedAt planId dailyUploadLimitOverride';
+
+    const sysConfig = await getOrCreateSystemConfig();
+
+    let users;
+    let total;
+    if (roleFilter === 'user' || roleFilter === 'admin' || roleFilter === 'superadmin') {
+      // Filter using resolved role (accounts may hold role via DB OR env allowlist)
+      const matching = (await User.find(filter).select(selectFields).sort({ createdAt: -1 }).lean())
+        .filter((u) => resolveUserRole(u) === roleFilter);
+      total = matching.length;
+      users = matching.slice(skip, skip + limit);
+    } else {
+      [users, total] = await Promise.all([
+        User.find(filter).select(selectFields).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+        User.countDocuments(filter),
+      ]);
+    }
 
     const userIds = users.map((u) => u._id);
     const startToday = getUtcStartOfDay(0);
@@ -268,6 +314,7 @@ export const listUsers = async (req, res, next) => {
     res.json({
       users: users.map((u) => {
         const id = u._id.toString();
+        const resolvedRole = resolveUserRole(u);
         const isLocked = Boolean(u.lockUntil && new Date(u.lockUntil) > now);
         const planId = u.planId || 'free';
         const plan = planMap.get(planId);
@@ -282,7 +329,8 @@ export const listUsers = async (req, res, next) => {
           email: u.email,
           displayName: u.displayName || '',
           createdAt: u.createdAt,
-          isAdmin: isAdminEmail(u.email),
+          role: resolvedRole,
+          isAdmin: isStaffRole(resolvedRole),
           isLocked,
           lockUntil: isLocked ? u.lockUntil : null,
           loginAttempts: u.loginAttempts || 0,
@@ -317,6 +365,50 @@ export const listUsers = async (req, res, next) => {
 };
 
 /**
+ * PATCH /api/v1/admin/users/:id/role  (SUPERADMIN ONLY)
+ * Body: { role: 'user' | 'admin' }
+ * `superadmin` can NEVER be assigned through the HTTP API.
+ */
+export const setUserRole = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
+
+    const { role } = req.body || {};
+    if (role !== 'user' && role !== 'admin') {
+      return res.status(400).json({
+        error: 'Role must be "user" or "admin" (superadmin can only be configured via environment variables)',
+      });
+    }
+
+    const target = await User.findById(id).select('email role');
+    if (!target) return res.status(404).json({ error: 'User not found' });
+
+    if (req.userId && id === req.userId) {
+      return res.status(400).json({ error: 'You cannot change your own role' });
+    }
+    if (resolveUserRole(target) === 'superadmin') {
+      return res.status(400).json({ error: 'Superadmin role cannot be modified via API' });
+    }
+
+    target.role = role;
+    await target.save();
+
+    const effectiveRole = resolveUserRole(target);
+    res.json({
+      _id: target._id.toString(),
+      email: target.email,
+      role: effectiveRole,
+      isAdmin: isStaffRole(effectiveRole),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
  * PATCH /api/v1/admin/users/:id/suspend
  */
 export const setUserSuspension = async (req, res, next) => {
@@ -339,14 +431,14 @@ export const setUserSuspension = async (req, res, next) => {
       cleanReason = reason.trim().slice(0, 200);
     }
 
-    const target = await User.findById(id).select('email isSuspended suspendedReason suspendedAt');
+    const target = await User.findById(id).select('email role isSuspended suspendedReason suspendedAt');
     if (!target) return res.status(404).json({ error: 'User not found' });
 
-    if (id === req.userId && suspended) {
-      return res.status(400).json({ error: 'You cannot suspend your own admin account' });
-    }
-    if (isAdminEmail(target.email) && suspended) {
-      return res.status(400).json({ error: 'Admin accounts cannot be suspended' });
+    if (suspended) {
+      const denied = checkModerationPermission(req, target, 'suspend');
+      if (denied) return res.status(denied.status).json({ error: denied.error });
+    } else if (resolveUserRole(target) === 'admin' && req.admin?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Only superadmin can manage admin accounts' });
     }
 
     target.isSuspended = suspended;
@@ -389,14 +481,14 @@ export const setUserBan = async (req, res, next) => {
       cleanReason = reason.trim().slice(0, 200);
     }
 
-    const target = await User.findById(id).select('email isBanned banReason bannedAt');
+    const target = await User.findById(id).select('email role isBanned banReason bannedAt');
     if (!target) return res.status(404).json({ error: 'User not found' });
 
-    if (id === req.userId && banned) {
-      return res.status(400).json({ error: 'You cannot ban your own admin account' });
-    }
-    if (isAdminEmail(target.email) && banned) {
-      return res.status(400).json({ error: 'Admin accounts cannot be banned' });
+    if (banned) {
+      const denied = checkModerationPermission(req, target, 'ban');
+      if (denied) return res.status(denied.status).json({ error: denied.error });
+    } else if (resolveUserRole(target) === 'admin' && req.admin?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Only superadmin can manage admin accounts' });
     }
 
     target.isBanned = banned;
@@ -484,13 +576,18 @@ export const setUserQuota = async (req, res, next) => {
       return res.status(400).json({ error: 'No valid quota or plan fields provided' });
     }
 
+    const existingTarget = await User.findById(id).select('email role').lean();
+    if (!existingTarget) return res.status(404).json({ error: 'User not found' });
+
+    if (resolveUserRole(existingTarget) === 'admin' && req.admin?.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Only superadmin can manage admin accounts' });
+    }
+
     const target = await User.findByIdAndUpdate(
       id,
       { $set: updates },
       { returnDocument: 'after' }
     ).select('email dailyUploadLimitOverride planId');
-
-    if (!target) return res.status(404).json({ error: 'User not found' });
 
     const plan = sysConfig.plans.find((p) => p.id === (target.planId || 'free'));
     const globalLimit = sysConfig.siteSettings?.defaultDailyUploadLimit ?? getDailyUploadLimit();
@@ -523,15 +620,11 @@ export const deleteUserAccount = async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid user ID' });
     }
 
-    const target = await User.findById(id).select('email avatarPublicId').lean();
+    const target = await User.findById(id).select('email role avatarPublicId').lean();
     if (!target) return res.status(404).json({ error: 'User not found' });
 
-    if (id === req.userId) {
-      return res.status(400).json({ error: 'You cannot delete your own admin account' });
-    }
-    if (isAdminEmail(target.email)) {
-      return res.status(400).json({ error: 'Admin accounts cannot be deleted' });
-    }
+    const denied = checkModerationPermission(req, target, 'delete');
+    if (denied) return res.status(denied.status).json({ error: denied.error });
 
     const userBills = await Bill.find({ userId: id }).select('cloudinaryPublicId').lean();
     const publicIds = [

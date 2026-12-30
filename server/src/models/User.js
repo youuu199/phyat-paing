@@ -68,7 +68,13 @@ const userSchema = new Schema(
       },
     },
 
-    // --- Moderation & Quotas (Admin-managed only) ---
+    // --- Role & Moderation (Server/Admin-managed only) ---
+    role: {
+      type: String,
+      enum: ['user', 'admin', 'superadmin'],
+      default: 'user',
+      index: true,
+    },
     isSuspended: {
       type: Boolean,
       default: false,

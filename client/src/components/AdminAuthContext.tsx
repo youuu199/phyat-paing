@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, createContext, useContext } from 'rea
 export interface AdminSession {
   email: string;
   source: 'env' | 'user';
-  role: 'admin';
+  role: 'admin' | 'superadmin';
 }
 
 interface AdminAuthContextValue {
